@@ -1,22 +1,37 @@
 import { Form, useActionData, useLoaderData, useNavigation } from "react-router";
 import { authenticate } from "../shopify.server";
-import { checkStore, verifyToken, PlatformError } from "../platform.server";
+import { checkStore, listStores, verifyToken, PlatformError } from "../platform.server";
 import { previewOrderRange, syncOrderRange } from "../backfill.server";
 import { ORDER_VIEWS } from "../order-views";
 import {
   deleteToken,
   getConnection,
-  getStoreName,
+  clearStore,
+  getStore,
   getToken,
-  saveStoreName,
+  saveStore,
   saveToken,
 } from "../credentials.server";
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
 
+  const connection = await getConnection(session.shop);
+  let stores = [];
+  let storesError = null;
+  if (connection.connected) {
+    try {
+      const token = await getToken(session.shop);
+      stores = token ? await listStores(token) : [];
+    } catch (error) {
+      storesError = error instanceof PlatformError ? error.message : "Could not load stores";
+    }
+  }
+
   return {
-    connection: await getConnection(session.shop),
+    connection,
+    stores,
+    storesError,
     shop: session.shop,
   };
 };
@@ -27,6 +42,9 @@ export const action = async ({ request }) => {
   const intent = formData.get("intent");
 
   if (intent === "preview-range" || intent === "sync-range") {
+    if (!(await getStore(session.shop))) {
+      return { ok: false, intent, message: "Select and save a Shopify store first." };
+    }
     const dateFrom = String(formData.get("dateFrom") || "").trim();
     const dateTo = String(formData.get("dateTo") || "").trim();
 
@@ -88,62 +106,45 @@ export const action = async ({ request }) => {
   // intents drive it: Edit unlocks the form, Cancel re-locks it, Remove clears
   // the mapping. Edit/Cancel change no data — they just flip the view.
   if (intent === "edit-store") {
-    return { ok: true, intent: "edit-store", storeName: await getStoreName(session.shop) };
+    return { ok: true, intent: "edit-store" };
   }
   if (intent === "cancel-store-edit") {
     return { ok: true, intent: "cancel-store-edit" };
   }
   if (intent === "remove-store") {
-    await saveStoreName(session.shop, "");
-    return { ok: true, intent: "remove-store", message: "Store name removed. Orders map by shop domain." };
+    await clearStore(session.shop);
+    return { ok: true, intent: "remove-store", message: "Store selection removed." };
   }
 
-  // Store name is a two-step flow with a single button:
-  //   1. "check-store" verifies the name against Sellfern. On success the UI
-  //      swaps the button to Save.
-  //   2. "save-store" persists the name — but re-verifies first, so an edited
-  //      (still-unverified) name can't slip through; a miss drops back to step 1.
-  // Both steps need a token to authenticate the check.
-  if (intent === "check-store" || intent === "save-store") {
-    const storeName = String(formData.get("storeName") || "").trim();
+  if (intent === "save-store") {
+    const storeId = String(formData.get("storeId") || "").trim();
     const token = await getToken(session.shop);
 
     if (!token) {
-      return { ok: false, intent: "check-store", storeName, message: "Connect a token first." };
+      return { ok: false, intent, message: "Connect a token first." };
     }
-    if (!storeName) {
-      // Empty name clears the mapping: orders fall back to shop-domain mapping.
-      await saveStoreName(session.shop, "");
-      return { ok: true, intent: "check-store", storeName: "", storeExists: null, message: "Store name cleared. Orders map by shop domain." };
+    if (!storeId) {
+      return { ok: false, intent, message: "Choose a Shopify store." };
     }
 
-    let storeExists = null;
     try {
-      const result = await checkStore(token, storeName);
-      storeExists = result.exists;
+      const result = await checkStore(token, storeId);
+      if (!result.exists || !result.store) {
+        return { ok: false, intent, message: "That Shopify store is no longer available. Choose another store." };
+      }
+      await saveStore(session.shop, result.store);
+      return {
+        ok: true,
+        intent,
+        storeId: String(result.store.id),
+        message: `Saved. Orders will sync to Shopify store "${result.store.name}".`,
+      };
     } catch (error) {
       if (error instanceof PlatformError) {
-        return { ok: false, intent: "check-store", storeName, message: `Could not check store: ${error.message}` };
+        return { ok: false, intent, message: `Could not save store: ${error.message}` };
       }
       throw error;
     }
-
-    // Save step, and the store verifies (or can't be verified) — persist it.
-    if (intent === "save-store" && storeExists !== false) {
-      await saveStoreName(session.shop, storeName);
-      const message = storeExists === true
-        ? `Saved. Orders will sync to store "${storeName}".`
-        : `Saved store name "${storeName}". (Could not verify it against Sellfern.)`;
-      return { ok: true, intent: "save-store", storeName, storeExists, message };
-    }
-
-    // Check step, or a save blocked because the store doesn't exist.
-    const message = storeExists === true
-      ? `Store "${storeName}" exists in Sellfern. Click Save to use it.`
-      : storeExists === false
-        ? `"${storeName}" does not exist in Sellfern yet — create it under Settings → Stores first.`
-        : `Store "${storeName}" could not be verified against Sellfern. Click Save to use it anyway.`;
-    return { ok: true, intent: "check-store", storeName, storeExists, message };
   }
 
   // Default: connect a token.
@@ -240,7 +241,7 @@ function fulfillmentTone(status) {
 }
 
 export default function Index() {
-  const { connection, shop } = useLoaderData();
+  const { connection, stores, storesError, shop } = useLoaderData();
   const result = useActionData();
   const navigation = useNavigation();
   const busy = navigation.state === "submitting";
@@ -253,7 +254,6 @@ export default function Index() {
   // Any store-section action result — kept out of the top-level banner and
   // shown inside the Sellfern store section instead.
   const STORE_INTENTS = [
-    "check-store",
     "save-store",
     "edit-store",
     "remove-store",
@@ -270,35 +270,19 @@ export default function Index() {
     : 0;
   const pageEnd = previewResult ? pageStart + previewResult.preview.orders.length - 1 : 0;
 
-  // The two-step check/save flow only ever reports via these intents.
-  const storeIntent =
-    storeResult?.intent === "check-store" || storeResult?.intent === "save-store"
-      ? storeResult
-      : null;
-
   // Locked (read-only) once a name is saved, until the merchant clicks Edit.
   // A remove clears the saved name, so we drop straight back to the form.
-  const editing =
-    !connection.storeName ||
-    storeResult?.intent === "edit-store" ||
-    storeResult?.intent === "check-store";
-
-  // Advance to the Save step once a non-empty name has verified (or the platform
-  // can't verify it). A failed check keeps the button on "Check".
-  const canSave = Boolean(
-    storeIntent?.ok && storeIntent.storeName && storeIntent.storeExists !== false,
+  const savedStoreAvailable = stores.some(
+    (store) => String(store.id) === String(connection.storeId),
   );
+  const editing =
+    !connection.storeId ||
+    !savedStoreAvailable ||
+    storeResult?.intent === "edit-store" ||
+    (storeResult?.intent === "save-store" && !storeResult.ok);
 
-  // Show the value that was just checked, falling back to the saved one.
-  const storeFieldValue = storeIntent?.storeName ?? connection.storeName ?? "";
-
-  const storeBannerTone = !storeResult?.ok
-    ? "critical"
-    : storeResult.storeExists === false
-      ? "warning"
-      : storeResult.storeExists === true
-        ? "success"
-        : "info";
+  const selectedStoreId = storeResult?.storeId ?? connection.storeId ?? stores[0]?.id ?? "";
+  const storeBannerTone = storeResult?.ok ? "success" : "critical";
 
   return (
     <s-page heading="Order Sync" inlineSize="large">
@@ -311,7 +295,6 @@ export default function Index() {
             {result.message}
           </s-banner>
         ) : null}
-
         <s-grid gridTemplateColumns={connection.connected ? "1fr 1fr" : "1fr"} gap="base">
           <s-box padding="base" background="subdued" borderRadius="base" border="base">
             <s-stack direction="block" gap="base">
@@ -331,7 +314,10 @@ export default function Index() {
               {connection.connected ? (
                 <>
                   <s-text color="subdued">
-                    Token ending in {connection.hint}. New orders sync automatically.
+                    Token ending in {connection.hint}.
+                    {connection.storeId
+                      ? " Shopify store selected."
+                      : " Select a Shopify store to finish setup."}
                   </s-text>
                   <Form method="post">
                     <input type="hidden" name="intent" value="disconnect" />
@@ -365,11 +351,11 @@ export default function Index() {
             <s-box padding="base" background="subdued" borderRadius="base" border="base">
               <s-stack direction="block" gap="base">
                 <s-stack direction="inline" gap="small-200" alignItems="center">
-                  <IconBadge icon="store" tone={connection.storeName ? "success" : "info"} />
+                  <IconBadge icon="store" tone={savedStoreAvailable ? "success" : "info"} />
                   <s-stack direction="block" gap="small-100">
                     <s-text type="strong">Sellfern store</s-text>
-                    <s-badge tone={connection.storeName ? "success" : "info"}>
-                      {connection.storeName || "By shop domain"}
+                    <s-badge tone={savedStoreAvailable ? "success" : "info"}>
+                      {savedStoreAvailable ? connection.storeName : "Select a Shopify store"}
                     </s-badge>
                   </s-stack>
                 </s-stack>
@@ -380,37 +366,50 @@ export default function Index() {
                       <s-banner tone={storeBannerTone}>{storeResult.message}</s-banner>
                     )}
                     <s-text color="subdued">
-                      Type the name exactly as it appears in Sellfern under
-                      Settings → Stores. Leave empty to map by shop domain instead.
+                      Choose an active Shopify store from your Sellfern organization.
+                      The selection is verified again when you save it.
                     </s-text>
 
-                    <Form method="post" key={storeFieldValue}>
-                      <input
-                        type="hidden"
-                        name="intent"
-                        value={canSave ? "save-store" : "check-store"}
-                      />
-                      <s-text-field
-                        name="storeName"
-                        label="Store name"
-                        defaultValue={storeFieldValue}
-                        icon="store"
-                      />
-                      <s-button
-                        type="submit"
-                        variant="primary"
-                        icon={canSave ? "save" : "search"}
-                        {...disabledWhenBusy}
-                      >
-                        {busy
-                          ? canSave
-                            ? "Saving…"
-                            : "Checking…"
-                          : canSave
-                            ? "Save store"
-                            : "Check store"}
-                      </s-button>
-                    </Form>
+                    {storesError && (
+                      <s-banner tone="critical">
+                        Could not load Shopify stores: {storesError}
+                      </s-banner>
+                    )}
+                    {!storesError && stores.length === 0 && (
+                      <s-banner tone="warning">
+                        No active Shopify stores were found. Create one in Sellfern
+                        Settings → Stores first.
+                      </s-banner>
+                    )}
+                    {stores.length > 0 && (
+                      <Form method="post" key={selectedStoreId}>
+                        <input type="hidden" name="intent" value="save-store" />
+                        <s-select
+                          name="storeId"
+                          label="Shopify store"
+                          value={String(selectedStoreId)}
+                          details={
+                            connection.storeName
+                              ? `Currently syncing to "${connection.storeName}".`
+                              : "Select where Shopify orders should be saved."
+                          }
+                        >
+                          {stores.map((store) => (
+                            <s-option key={store.id} value={String(store.id)}>
+                              {store.name}
+                            </s-option>
+                          ))}
+                        </s-select>
+                        <s-button
+                          type="submit"
+                          variant="primary"
+                          icon="save"
+                          {...disabledWhenBusy}
+                        >
+                          {busy ? "Saving…" : "Save store"}
+                        </s-button>
+                      </Form>
+                    )}
 
                     {/* Only offer Cancel when there's a saved name to fall back to. */}
                     {connection.storeName && (
@@ -444,7 +443,7 @@ export default function Index() {
         </s-grid>
       </s-section>
 
-      {connection.connected && (
+      {connection.connected && connection.storeId && savedStoreAvailable && (
         <s-section heading="Backfill orders">
           <s-paragraph color="subdued">
             Resend orders Shopify already delivered in a date range — useful

@@ -5,7 +5,7 @@
  * merchant authenticates with their own long-lived integration token, which
  * they paste on the settings page. So: URL from env, token from the database.
  */
-import { getStoreName, getToken } from "./credentials.server";
+import { getStore, getToken } from "./credentials.server";
 
 const TIMEOUT_MS = Number(process.env.PLATFORM_TIMEOUT_MS || 3000);
 
@@ -28,13 +28,14 @@ export class PlatformError extends Error {
  * TODO: replace with the real schema. The shape below is a neutral flattening,
  * not a contract the platform actually agreed to.
  */
-export function mapOrder(order, shop, storeName = null) {
+export function mapOrder(order, shop, store = null) {
   return {
     source: "shopify",
     shop_domain: shop,
     // Sellfern store to file this order under. When null the platform falls
     // back to mapping by shop_domain.
-    store_name: storeName || null,
+    store_id: store?.id || null,
+    store_name: store?.name || null,
     order_id: String(order.id),
     order_number: order.name ?? String(order.order_number ?? ""),
     created_at: order.created_at,
@@ -130,15 +131,28 @@ export async function verifyToken(token) {
  * If PLATFORM_CHECK_STORE_PATH is unset the platform can't be asked, so we
  * report unknown (exists: null) rather than a false negative.
  */
-export async function checkStore(token, storeName) {
+export async function checkStore(token, storeId) {
   const path = process.env.PLATFORM_CHECK_STORE_PATH;
   if (!path) return { exists: null, checked: false };
 
-  const response = await post(path, token, { store_name: storeName });
+  const response = await post(path, token, { store_id: storeId });
   const json = await response.json().catch(() => ({}));
   // sendSuccess wraps the payload as { success, data: { exists } }.
-  const exists = json?.data?.exists ?? json?.exists ?? null;
-  return { exists: exists == null ? null : Boolean(exists), checked: true };
+  const data = json?.data ?? json ?? {};
+  const exists = data.exists ?? null;
+  return {
+    exists: exists == null ? null : Boolean(exists),
+    store: data.store ?? null,
+    checked: true,
+  };
+}
+
+export async function listStores(token) {
+  const path = process.env.PLATFORM_STORES_PATH || "/api/v2/shopify/stores";
+  const response = await post(path, token, {});
+  const json = await response.json().catch(() => ({}));
+  const stores = json?.data?.stores ?? json?.stores ?? [];
+  return Array.isArray(stores) ? stores : [];
 }
 
 /** POST one order. Throws PlatformError on timeout or non-2xx. */
@@ -150,9 +164,9 @@ export async function sendOrderToPlatform(order, shop) {
     });
   }
 
-  const storeName = await getStoreName(shop);
+  const store = await getStore(shop);
 
-  return post(process.env.PLATFORM_ORDERS_PATH || "/orders", token, mapOrder(order, shop, storeName), {
+  return post(process.env.PLATFORM_ORDERS_PATH || "/orders", token, mapOrder(order, shop, store), {
     // Lets the platform drop duplicates on its side too. Shopify can and does
     // deliver the same webhook more than once.
     idempotencyKey: `${shop}:${order.id}`,

@@ -33,10 +33,14 @@ services:
 
       # Platform
       - key: PLATFORM_API_URL
-        sync: false          # https://your-platform.com/api
+        sync: false          # https://your-platform.com (origin only; paths are below)
       - key: PLATFORM_ORDERS_PATH
-        value: /orders
+        value: /api/v2/shopify/orders
       - key: PLATFORM_VERIFY_PATH
-        value: ""            # optional: endpoint to validate merchant tokens
+        value: /api/v2/shopify/verify
+      - key: PLATFORM_CHECK_STORE_PATH
+        value: /api/v2/shopify/check-store
+      - key: PLATFORM_STORES_PATH
+        value: /api/v2/shopify/stores
       - key: PLATFORM_TIMEOUT_MS
         value: "3000"
