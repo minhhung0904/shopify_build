@@ -169,7 +169,7 @@ X-Idempotency-Key: <shop-domain>:<order-id>
 | `source` | string | Luôn là `"shopify"`. |
 | `shop_domain` | string | Domain `.myshopify.com` của store. Xác định store gửi đơn. |
 | `store_id` | string \| null | ID store merchant đã chọn. Nếu có, nền tảng **phải lưu đơn vào đúng store này**; store không còn dùng được thì trả 4xx. `null` nếu merchant chưa chọn store theo ID. |
-| `store_name` | string \| null | Tên store. Chỉ dùng để xác định store khi `store_id` là `null` (shop đã nhập tên từ phiên bản cũ). Cả hai cùng `null` thì map theo `shop_domain`. |
+| `store_name` | string \| null | Tên store. Chỉ dùng để xác định store khi `store_id` là `null` (shop đã nhập tên từ phiên bản cũ). Shop chưa chọn store thì app không gửi đơn. |
 | `order_id` | string | ID đơn của Shopify. Duy nhất trong 1 store. |
 | `order_number` | string | Số đơn hiển thị cho khách, ví dụ `#1001`. |
 | `created_at` | string | ISO 8601, có timezone. |

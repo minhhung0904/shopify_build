@@ -1,6 +1,6 @@
 import { authenticate } from "../shopify.server";
 import { sendOrderToPlatform } from "../platform.server";
-import { getToken } from "../credentials.server";
+import { getStore, getToken } from "../credentials.server";
 import { markSynced, wasSynced } from "../dedupe.server";
 
 export const action = async ({ request }) => {
@@ -13,6 +13,13 @@ export const action = async ({ request }) => {
   // subscription entirely. Orders arriving before they connect are not synced.
   if (!(await getToken(shop))) {
     console.warn(`${tag}: shop not connected to platform, skipped`);
+    return new Response();
+  }
+
+  // Connected but no Sellfern store picked. Sending it anyway would let the platform
+  // create a store named after the shop domain. "Sync past orders" can send it later.
+  if (!(await getStore(shop))) {
+    console.warn(`${tag}: no Sellfern store selected, skipped`);
     return new Response();
   }
 

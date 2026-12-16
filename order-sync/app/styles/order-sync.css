@@ -341,7 +341,56 @@
   color: #991b1b;
 }
 .sf-card > .sf-alert {
-  margin: 16px 20px 0;
+  margin: 16px 20px 4px;
+}
+
+/* Toast: the message of the last action, top right, hides itself */
+.sf-toast-area {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 1000;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.sf-toast {
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 10%),
+    0 4px 6px -4px rgb(0 0 0 / 10%);
+  pointer-events: auto;
+  animation: sf-toast-in 0.2s ease-out;
+}
+.sf-toast > div {
+  flex: 1;
+}
+.sf-toast button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.sf-toast button svg {
+  margin: 0;
+}
+.sf-toast button:hover {
+  background: rgb(0 0 0 / 6%);
+}
+.sf-toast button:focus-visible {
+  outline: 2px solid currentColor;
+}
+@keyframes sf-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
 /* Orders */
@@ -478,5 +527,8 @@
 @media (prefers-reduced-motion: reduce) {
   .sf-spin {
     animation-duration: 3s;
+  }
+  .sf-toast {
+    animation: none;
   }
 }
