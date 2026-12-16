@@ -89,9 +89,9 @@ export const action = async ({ request }) => {
       );
       const summary = `Scanned ${scanned}: synced ${synced}, skipped ${skipped} already-synced, ${failed} failed.`;
       const message = truncated
-        ? `${summary} More orders remain in range — click Sync again to continue.`
+        ? `${summary} More orders remain in range — click Preview, then Sync again to continue.`
         : `${summary} Done.`;
-      return { ok: failed === 0, intent, message };
+      return { ok: failed === 0, intent, message, dateFrom, dateTo, orderView };
     } catch (error) {
       if (error instanceof Response) {
         if (error.status !== 403) throw error;
@@ -135,7 +135,11 @@ export const action = async ({ request }) => {
     try {
       const result = await checkStore(token, storeId);
       if (!result.exists || !result.store) {
-        return { ok: false, intent, message: "That Shopify store is no longer available. Choose another store." };
+        return {
+          ok: false,
+          intent,
+          message: "That Shopify store is no longer available. Choose another store.",
+        };
       }
       await saveStore(session.shop, result.store);
       return {
@@ -172,40 +176,33 @@ export const action = async ({ request }) => {
   return { ok: true, message: "Connected." };
 };
 
-/**
- * The filter a preview ran under, replayed as hidden fields by every button
- * that re-runs it — page back, page forward, and sync. Each preview response
- * echoes the filter back, so paging never drifts from what's on screen.
- */
-function FilterFields({ result }) {
-  return (
-    <>
-      <input type="hidden" name="dateFrom" value={result.dateFrom} />
-      <input type="hidden" name="dateTo" value={result.dateTo} />
-      <input type="hidden" name="orderView" value={result.orderView} />
-    </>
-  );
-}
-
-// Round icon swatch used as the visual anchor on a card — gives each card an
-// identifiable accent instead of every section looking like the same flat box.
-function IconBadge({ icon, tone }) {
-  return (
-    <s-box padding="small-200" background="subdued" borderRadius="large-100">
-      <s-icon type={icon} tone={tone}></s-icon>
-    </s-box>
-  );
-}
-
-// Shopify's raw GraphQL enum values (e.g. PARTIALLY_REFUNDED) turned into
-// merchant-facing labels, matching how the Orders page itself renders them.
+/** "PARTIALLY_REFUNDED" -> "Partially refunded", as the Orders page writes it. */
 function formatStatusLabel(status) {
   if (!status) return "—";
-  return status
-    .toLowerCase()
-    .split("_")
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
+  const words = status.toLowerCase().split("_").join(" ");
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+function formatDate(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso ?? "—";
+  return date
+    .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    .replaceAll(" ", "\u00a0"); // keep the date on one line in the table
+}
+
+function formatMoney(amount, currency) {
+  if (amount == null) return "—";
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amount));
+  } catch {
+    // Missing or unknown currency code.
+    return `${amount} ${currency ?? ""}`.trim();
+  }
+}
+
+function formatCount(count, exact) {
+  return `${count.toLocaleString("en-US")}${exact ? "" : "+"}`;
 }
 
 function financialTone(status) {
@@ -245,380 +242,438 @@ function fulfillmentTone(status) {
   }
 }
 
-export default function Index() {
-  const { connection, stores, storesError, shop } = useLoaderData();
-  const result = useActionData();
-  const navigation = useNavigation();
-  const busy = navigation.state === "submitting";
+// Side by side when the card is wide enough, stacked on a phone. Needs an
+// <s-query-container> around the grid.
+const wide = (columns) => `@container (inline-size > 560px) ${columns}, 1fr`;
+
+/** One line of the Connection card: icon, title, status and what it means, then actions. */
+function SettingRow({ icon, title, badge, badgeTone, description, actions }) {
+  return (
+    <s-query-container>
+      <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
+        <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
+          <s-box padding="small-200" background="subdued" borderRadius="base">
+            <s-icon type={icon}></s-icon>
+          </s-box>
+          <s-stack direction="block" gap="small-400">
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-text type="strong">{title}</s-text>
+              <s-badge tone={badgeTone}>{badge}</s-badge>
+            </s-stack>
+            <s-text color="subdued">{description}</s-text>
+          </s-stack>
+        </s-grid>
+        {actions && (
+          <s-stack direction="inline" gap="small-200" alignItems="center">
+            {actions}
+          </s-stack>
+        )}
+      </s-grid>
+    </s-query-container>
+  );
+}
+
+/** A button that posts one intent, plus any hidden fields the action needs. */
+function ActionButton({ intent, fields = {}, pending, busy, children, ...button }) {
   // React 18 stringifies props on custom elements, so disabled={false} renders
   // as disabled="false" — and to a web component any present attribute counts
   // as true, which leaves the button permanently unclickable. Only pass the
   // attribute when it should actually apply. (React 19 handles this itself.)
-  const disabledWhenBusy = busy ? { disabled: true } : {};
+  const state = pending ? { loading: true } : busy ? { disabled: true } : {};
+  return (
+    <Form method="post">
+      <input type="hidden" name="intent" value={intent} />
+      {Object.entries(fields).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value ?? ""} />
+      ))}
+      <s-button type="submit" {...button} {...state}>
+        {children}
+      </s-button>
+    </Form>
+  );
+}
 
-  // Any store-section action result — kept out of the top-level banner and
-  // shown inside the Sellfern store section instead.
-  const STORE_INTENTS = [
-    "save-store",
-    "edit-store",
-    "remove-store",
-    "cancel-store-edit",
-  ];
-  const storeResult = result && STORE_INTENTS.includes(result.intent) ? result : null;
-  const backfillResult =
-    result?.intent === "preview-range" || result?.intent === "sync-range" ? result : null;
+function OrdersTable({ orders }) {
+  return (
+    <s-table variant="auto">
+      <s-table-header-row>
+        <s-table-header listSlot="primary">Order</s-table-header>
+        <s-table-header listSlot="labeled">Date</s-table-header>
+        <s-table-header listSlot="labeled">Customer</s-table-header>
+        <s-table-header listSlot="labeled">Items</s-table-header>
+        <s-table-header listSlot="labeled">Payment</s-table-header>
+        <s-table-header listSlot="labeled">Fulfillment</s-table-header>
+        <s-table-header listSlot="labeled" format="currency">
+          Total
+        </s-table-header>
+      </s-table-header-row>
+      <s-table-body>
+        {orders.map((order) => (
+          <s-table-row key={order.id}>
+            <s-table-cell>
+              <s-text type="strong">{order.name}</s-text>
+            </s-table-cell>
+            <s-table-cell>{formatDate(order.createdAt)}</s-table-cell>
+            <s-table-cell>{order.customerName || "—"}</s-table-cell>
+            <s-table-cell>
+              <s-text color="subdued">{order.items || "—"}</s-text>
+            </s-table-cell>
+            <s-table-cell>
+              <s-badge tone={financialTone(order.financialStatus)}>
+                {formatStatusLabel(order.financialStatus)}
+              </s-badge>
+            </s-table-cell>
+            <s-table-cell>
+              <s-badge tone={fulfillmentTone(order.fulfillmentStatus)}>
+                {formatStatusLabel(order.fulfillmentStatus)}
+              </s-badge>
+            </s-table-cell>
+            <s-table-cell>{formatMoney(order.total, order.currency)}</s-table-cell>
+          </s-table-row>
+        ))}
+      </s-table-body>
+    </s-table>
+  );
+}
+
+/** What the last preview found: counts, one page of orders, and the sync action. */
+function PreviewResults({ result, pendingIntent, pendingDirection, busy }) {
+  const { preview, page, dateFrom, dateTo, orderView } = result;
+  const { orders, pageInfo, breakdown, total, totalExact, pageSize } = preview;
+  // Every button replays the filter the preview ran under, so paging and sync
+  // never drift from what's on screen.
+  const filter = { dateFrom, dateTo, orderView };
+  const pageStart = (page - 1) * pageSize + 1;
+  const pageEnd = pageStart + orders.length - 1;
+  const count = formatCount(total, totalExact);
+
+  if (orders.length === 0) {
+    return (
+      <s-section heading="Orders found">
+        <s-stack direction="block" gap="small-200" alignItems="center" padding="large">
+          <s-icon type="order" tone="neutral"></s-icon>
+          <s-text type="strong">No orders match</s-text>
+          <s-text color="subdued">Try a wider date range or another status.</s-text>
+        </s-stack>
+      </s-section>
+    );
+  }
+
+  return (
+    <s-section heading="Orders found">
+      <s-query-container>
+        <s-stack direction="block" gap="base">
+          <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              {breakdown.map((row) => (
+                <s-badge key={row.key} tone={row.key === orderView ? "info" : "neutral"}>
+                  {row.label} {formatCount(row.count, row.exact)}
+                </s-badge>
+              ))}
+            </s-stack>
+            <ActionButton
+              intent="sync-range"
+              fields={filter}
+              variant="primary"
+              pending={pendingIntent === "sync-range"}
+              busy={busy}
+            >
+              Sync {count} {total === 1 ? "order" : "orders"}
+            </ActionButton>
+          </s-grid>
+
+          <OrdersTable orders={orders} />
+
+          <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
+            <s-text color="subdued">
+              Showing {pageStart}–{pageEnd} of {count}
+            </s-text>
+            <s-stack direction="inline" gap="small-200">
+              {pageInfo.hasPreviousPage && (
+                <ActionButton
+                  intent="preview-range"
+                  fields={{ ...filter, page, direction: "prev", cursor: pageInfo.startCursor }}
+                  icon="chevron-left"
+                  pending={pendingDirection === "prev"}
+                  busy={busy}
+                >
+                  Previous
+                </ActionButton>
+              )}
+              {pageInfo.hasNextPage && (
+                <ActionButton
+                  intent="preview-range"
+                  fields={{ ...filter, page, direction: "next", cursor: pageInfo.endCursor }}
+                  icon="chevron-right"
+                  pending={pendingDirection === "next"}
+                  busy={busy}
+                >
+                  Next
+                </ActionButton>
+              )}
+            </s-stack>
+          </s-grid>
+        </s-stack>
+      </s-query-container>
+    </s-section>
+  );
+}
+
+export default function Index() {
+  const { connection, stores, storesError } = useLoaderData();
+  const result = useActionData();
+  const navigation = useNavigation();
+  const busy = navigation.state !== "idle";
+  // Only the button that was pressed shows a spinner; the others are disabled.
+  const pendingIntent = busy ? (navigation.formData?.get("intent") ?? null) : null;
+  const pendingDirection = busy ? (navigation.formData?.get("direction") ?? null) : null;
+
+  const isBackfill = result?.intent === "preview-range" || result?.intent === "sync-range";
+  const backfillResult = isBackfill ? result : null;
+  const connectionResult = isBackfill ? null : result;
   const previewResult = result?.intent === "preview-range" && result.ok ? result : null;
 
-  // Row range covered by the page on screen, e.g. "Showing 21–40 of 137".
-  const pageStart = previewResult
-    ? (previewResult.page - 1) * previewResult.preview.pageSize + 1
-    : 0;
-  const pageEnd = previewResult ? pageStart + previewResult.preview.orders.length - 1 : 0;
-
-  // Locked (read-only) once a name is saved, until the merchant clicks Edit.
-  // A remove clears the saved name, so we drop straight back to the form.
+  // Locked (read-only) once a store is saved, until the merchant clicks Change.
+  // A remove clears the saved store, so we drop straight back to the form.
   const savedStoreAvailable = stores.some(
     (store) => String(store.id) === String(connection.storeId),
   );
   const editing =
     !connection.storeId ||
     !savedStoreAvailable ||
-    storeResult?.intent === "edit-store" ||
-    (storeResult?.intent === "save-store" && !storeResult.ok);
-
-  const selectedStoreId = storeResult?.storeId ?? connection.storeId ?? stores[0]?.id ?? "";
-  const storeBannerTone = storeResult?.ok ? "success" : "critical";
+    result?.intent === "edit-store" ||
+    (result?.intent === "save-store" && !result.ok);
+  const selectedStoreId = result?.storeId ?? connection.storeId ?? stores[0]?.id ?? "";
+  const orderView = backfillResult?.orderView ?? "all";
 
   return (
-    <s-page heading="Order Sync" inlineSize="large">
+    <s-page heading="Order Sync" inlineSize="base">
       <s-section heading="Connection">
-        {/* Without this, a rejected token fails silently and looks like the
-            form simply didn't do anything. Store-name results carry an `intent`
-            and get their own banner inside the store card below. */}
-        {result?.message && !storeResult && !backfillResult ? (
-          <s-banner tone={result.ok ? "success" : "critical"}>
-            {result.message}
-          </s-banner>
-        ) : null}
-        <s-grid gridTemplateColumns={connection.connected ? "1fr 1fr" : "1fr"} gap="base">
-          <s-box padding="base" background="subdued" borderRadius="base" border="base">
-            <s-stack direction="block" gap="base">
-              <s-stack direction="inline" gap="small-200" alignItems="center">
-                <IconBadge
-                  icon={connection.connected ? "check-circle" : "alert-circle"}
-                  tone={connection.connected ? "success" : "warning"}
-                />
-                <s-stack direction="block" gap="small-100">
-                  <s-text type="strong">Platform</s-text>
-                  <s-badge tone={connection.connected ? "success" : "warning"}>
-                    {connection.connected ? "Connected" : "Not connected"}
-                  </s-badge>
-                </s-stack>
-              </s-stack>
-
-              {connection.connected ? (
-                <>
-                  <s-text color="subdued">
-                    Token ending in {connection.hint}.
-                    {connection.storeId
-                      ? " Shopify store selected."
-                      : " Select a Shopify store to finish setup."}
-                  </s-text>
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="disconnect" />
-                    <s-button type="submit" tone="critical" icon="delete" {...disabledWhenBusy}>
-                      Disconnect
-                    </s-button>
-                  </Form>
-                </>
-              ) : (
-                <>
-                  <s-text color="subdued">
-                    Orders placed before you connect are not synced.
-                  </s-text>
-                  <Form method="post">
-                    <s-text-field
-                      name="token"
-                      label="Integration token"
-                      details="Generate one on the platform, then paste it here."
-                      icon="lock"
-                    />
-                    <s-button type="submit" variant="primary" icon="check-circle" {...disabledWhenBusy}>
-                      {busy ? "Connecting…" : "Connect"}
-                    </s-button>
-                  </Form>
-                </>
-              )}
-            </s-stack>
-          </s-box>
-
-          {connection.connected && (
-            <s-box padding="base" background="subdued" borderRadius="base" border="base">
-              <s-stack direction="block" gap="base">
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  <IconBadge icon="store" tone={savedStoreAvailable ? "success" : "info"} />
-                  <s-stack direction="block" gap="small-100">
-                    <s-text type="strong">Sellfern store</s-text>
-                    <s-badge tone={savedStoreAvailable ? "success" : "info"}>
-                      {savedStoreAvailable ? connection.storeName : "Select a Shopify store"}
-                    </s-badge>
-                  </s-stack>
-                </s-stack>
-
-                {editing ? (
-                  <>
-                    {storeResult?.message && (
-                      <s-banner tone={storeBannerTone}>{storeResult.message}</s-banner>
-                    )}
-                    <s-text color="subdued">
-                      Choose an active Shopify store from your Sellfern organization.
-                      The selection is verified again when you save it.
-                    </s-text>
-
-                    {storesError && (
-                      <s-banner tone="critical">
-                        Could not load Shopify stores: {storesError}
-                      </s-banner>
-                    )}
-                    {!storesError && stores.length === 0 && (
-                      <s-banner tone="warning">
-                        No active Shopify stores were found. Create one in Sellfern
-                        Settings → Stores first.
-                      </s-banner>
-                    )}
-                    {stores.length > 0 && (
-                      <Form method="post" key={selectedStoreId}>
-                        <input type="hidden" name="intent" value="save-store" />
-                        <s-select
-                          name="storeId"
-                          label="Shopify store"
-                          value={String(selectedStoreId)}
-                          details={
-                            connection.storeName
-                              ? `Currently syncing to "${connection.storeName}".`
-                              : "Select where Shopify orders should be saved."
-                          }
-                        >
-                          {stores.map((store) => (
-                            <s-option key={store.id} value={String(store.id)}>
-                              {store.name}
-                            </s-option>
-                          ))}
-                        </s-select>
-                        <s-button
-                          type="submit"
-                          variant="primary"
-                          icon="save"
-                          {...disabledWhenBusy}
-                        >
-                          {busy ? "Saving…" : "Save store"}
-                        </s-button>
-                      </Form>
-                    )}
-
-                    {/* Only offer Cancel when there's a saved name to fall back to. */}
-                    {connection.storeName && (
-                      <Form method="post">
-                        <input type="hidden" name="intent" value="cancel-store-edit" />
-                        <s-button type="submit" variant="tertiary" {...disabledWhenBusy}>
-                          Cancel
-                        </s-button>
-                      </Form>
-                    )}
-                  </>
-                ) : (
-                  <s-stack direction="inline" gap="base">
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="edit-store" />
-                      <s-button type="submit" icon="edit" {...disabledWhenBusy}>
-                        Edit
-                      </s-button>
-                    </Form>
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="remove-store" />
-                      <s-button type="submit" tone="critical" icon="delete" {...disabledWhenBusy}>
-                        Remove
-                      </s-button>
-                    </Form>
-                  </s-stack>
-                )}
-              </s-stack>
-            </s-box>
-          )}
-        </s-grid>
-      </s-section>
-
-      {connection.connected && connection.storeId && savedStoreAvailable && (
-        <s-section heading="Backfill orders">
-          <s-paragraph color="subdued">
-            Resend orders Shopify already delivered in a date range — useful
-            after connecting, or to recover a range that failed earlier.
-            Ranges older than 60 days need the read_all_orders scope; without
-            it Shopify silently omits those orders.
-          </s-paragraph>
-          {backfillResult?.message && (
-            <s-banner tone={backfillResult.ok ? "success" : "critical"}>
-              {backfillResult.message}
+        <s-stack direction="block" gap="base">
+          {/* Without this, a rejected token fails silently and looks like the
+            form simply didn't do anything. */}
+          {connectionResult?.message && (
+            <s-banner tone={connectionResult.ok ? "success" : "critical"}>
+              {connectionResult.message}
             </s-banner>
           )}
-          <Form method="post">
-            <input type="hidden" name="intent" value="preview-range" />
-            <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-              <s-date-field
-                label="From"
-                name="dateFrom"
-                defaultValue={previewResult?.dateFrom}
-                required
-              ></s-date-field>
-              <s-date-field
-                label="To"
-                name="dateTo"
-                defaultValue={previewResult?.dateTo}
-                required
-              ></s-date-field>
-            </s-grid>
-            <s-choice-list label="View" name="orderView" details="Same tabs as the Orders page.">
-              {ORDER_VIEWS.map((view) => (
-                <s-choice
-                  key={view.key}
-                  value={view.key}
-                  selected={(previewResult?.orderView ?? "all") === view.key}
-                >
-                  {view.label}
-                </s-choice>
-              ))}
-            </s-choice-list>
-            <s-button type="submit" variant="primary" icon="search" {...disabledWhenBusy}>
-              {busy ? "Loading…" : "Preview"}
-            </s-button>
-          </Form>
 
-          {previewResult && (
+          {connection.connected ? (
+            <SettingRow
+              icon="connect"
+              title="Sellfern account"
+              badge="Connected"
+              badgeTone="success"
+              description={`Integration token ending in ${connection.hint}`}
+              actions={
+                <ActionButton
+                  intent="disconnect"
+                  variant="tertiary"
+                  tone="critical"
+                  pending={pendingIntent === "disconnect"}
+                  busy={busy}
+                >
+                  Disconnect
+                </ActionButton>
+              }
+            />
+          ) : (
+            <>
+              <SettingRow
+                icon="connect"
+                title="Sellfern account"
+                badge="Not connected"
+                badgeTone="warning"
+                description="Connect to start sending new orders to Sellfern. Orders placed before you connect are not sent automatically."
+              />
+              <Form method="post">
+                <s-stack direction="block" gap="base">
+                  <s-text-field
+                    name="token"
+                    label="Integration token"
+                    details="Create one in Sellfern under Settings → API Tokens, then paste it here."
+                    icon="lock"
+                  />
+                  <s-stack direction="inline">
+                    <s-button type="submit" variant="primary" {...(busy ? { loading: true } : {})}>
+                      Connect
+                    </s-button>
+                  </s-stack>
+                </s-stack>
+              </Form>
+            </>
+          )}
+
+          {connection.connected && (
             <>
               <s-divider></s-divider>
+              <SettingRow
+                icon="store"
+                title="Sellfern store"
+                badge={savedStoreAvailable ? connection.storeName : "Not selected"}
+                badgeTone={savedStoreAvailable ? "success" : "warning"}
+                description={
+                  savedStoreAvailable
+                    ? "New orders are saved to this store."
+                    : "Choose where new orders should be saved."
+                }
+                actions={
+                  !editing && (
+                    <>
+                      <ActionButton
+                        intent="edit-store"
+                        pending={pendingIntent === "edit-store"}
+                        busy={busy}
+                      >
+                        Change
+                      </ActionButton>
+                      <ActionButton
+                        intent="remove-store"
+                        variant="tertiary"
+                        tone="critical"
+                        pending={pendingIntent === "remove-store"}
+                        busy={busy}
+                      >
+                        Remove
+                      </ActionButton>
+                    </>
+                  )
+                }
+              />
 
-              <s-stack direction="inline" gap="base" alignItems="center">
-                <s-box padding="base" background="subdued" borderRadius="base">
-                  <s-stack direction="block" gap="small-100">
-                    <s-text color="subdued">Matching orders</s-text>
-                    <s-heading>
-                      {previewResult.preview.total}
-                      {previewResult.preview.totalExact ? "" : "+"}
-                    </s-heading>
-                  </s-stack>
-                </s-box>
-
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  {previewResult.preview.breakdown.map((row) => (
-                    <s-chip key={row.key} accessibilityLabel={row.label}>
-                      {row.label}: {row.count}
-                      {row.exact ? "" : "+"}
-                    </s-chip>
-                  ))}
-                </s-stack>
-              </s-stack>
-
-              {previewResult.preview.orders.length > 0 && (
-                <s-table variant="auto">
-                  <s-table-header-row>
-                    <s-table-header listSlot="primary">Order</s-table-header>
-                    <s-table-header listSlot="labeled">Date</s-table-header>
-                    <s-table-header listSlot="labeled">Customer</s-table-header>
-                    <s-table-header listSlot="labeled">Payment</s-table-header>
-                    <s-table-header listSlot="labeled">Fulfillment</s-table-header>
-                    <s-table-header listSlot="labeled">Items</s-table-header>
-                    <s-table-header listSlot="labeled">Total</s-table-header>
-                  </s-table-header-row>
-                  <s-table-body>
-                    {previewResult.preview.orders.map((order) => (
-                      <s-table-row key={order.id}>
-                        <s-table-cell>{order.name}</s-table-cell>
-                        <s-table-cell>{order.createdAt}</s-table-cell>
-                        <s-table-cell>{order.customerName ?? "—"}</s-table-cell>
-                        <s-table-cell>
-                          <s-badge tone={financialTone(order.financialStatus)}>
-                            {formatStatusLabel(order.financialStatus)}
-                          </s-badge>
-                        </s-table-cell>
-                        <s-table-cell>
-                          <s-badge tone={fulfillmentTone(order.fulfillmentStatus)}>
-                            {formatStatusLabel(order.fulfillmentStatus)}
-                          </s-badge>
-                        </s-table-cell>
-                        <s-table-cell>{order.items}</s-table-cell>
-                        <s-table-cell>
-                          <s-text type="strong">
-                            {order.total} {order.currency}
-                          </s-text>
-                        </s-table-cell>
-                      </s-table-row>
-                    ))}
-                  </s-table-body>
-                </s-table>
+              {editing && storesError && (
+                <s-banner tone="critical">Could not load Shopify stores: {storesError}</s-banner>
               )}
-
-              {previewResult.preview.orders.length > 0 && (
-                <s-stack direction="inline" gap="base" alignItems="center">
-                  {previewResult.preview.pageInfo.hasPreviousPage && (
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="preview-range" />
-                      <FilterFields result={previewResult} />
-                      <input type="hidden" name="page" value={previewResult.page} />
-                      <input type="hidden" name="direction" value="prev" />
-                      <input
-                        type="hidden"
-                        name="cursor"
-                        value={previewResult.preview.pageInfo.startCursor ?? ""}
-                      />
-                      <s-button type="submit" icon="chevron-left" {...disabledWhenBusy}>
-                        Previous
-                      </s-button>
-                    </Form>
-                  )}
-
-                  <s-text color="subdued">
-                    Showing {pageStart}–{pageEnd} of {previewResult.preview.total}
-                    {previewResult.preview.totalExact ? "" : "+"}
-                  </s-text>
-
-                  {previewResult.preview.pageInfo.hasNextPage && (
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="preview-range" />
-                      <FilterFields result={previewResult} />
-                      <input type="hidden" name="page" value={previewResult.page} />
-                      <input type="hidden" name="direction" value="next" />
-                      <input
-                        type="hidden"
-                        name="cursor"
-                        value={previewResult.preview.pageInfo.endCursor ?? ""}
-                      />
-                      <s-button type="submit" icon="chevron-right" {...disabledWhenBusy}>
-                        Next
-                      </s-button>
-                    </Form>
-                  )}
-                </s-stack>
+              {editing && !storesError && stores.length === 0 && (
+                <s-banner tone="warning">
+                  No active Shopify stores were found. Create one in Sellfern under Settings →
+                  Stores first.
+                </s-banner>
               )}
-
-              {previewResult.preview.total > 0 && (
-                <Form method="post">
-                  <input type="hidden" name="intent" value="sync-range" />
-                  <FilterFields result={previewResult} />
-                  <s-button type="submit" variant="primary" icon="refresh" {...disabledWhenBusy}>
-                    {busy ? "Syncing…" : `Sync ${previewResult.preview.total} order(s)`}
-                  </s-button>
-                </Form>
+              {editing && stores.length > 0 && (
+                <s-grid gridTemplateColumns="1fr auto" gap="small-200" alignItems="end">
+                  <Form method="post" key={selectedStoreId}>
+                    <input type="hidden" name="intent" value="save-store" />
+                    <s-grid gridTemplateColumns="1fr auto" gap="small-200" alignItems="end">
+                      <s-select
+                        name="storeId"
+                        label="Shopify store"
+                        value={String(selectedStoreId)}
+                      >
+                        {stores.map((store) => (
+                          <s-option key={store.id} value={String(store.id)}>
+                            {store.name}
+                          </s-option>
+                        ))}
+                      </s-select>
+                      <s-button
+                        type="submit"
+                        variant="primary"
+                        {...(pendingIntent === "save-store"
+                          ? { loading: true }
+                          : busy
+                            ? { disabled: true }
+                            : {})}
+                      >
+                        Save
+                      </s-button>
+                    </s-grid>
+                  </Form>
+                  {/* Only offer Cancel when there's a saved store to fall back to. */}
+                  {savedStoreAvailable && (
+                    <ActionButton
+                      intent="cancel-store-edit"
+                      variant="tertiary"
+                      pending={pendingIntent === "cancel-store-edit"}
+                      busy={busy}
+                    >
+                      Cancel
+                    </ActionButton>
+                  )}
+                </s-grid>
               )}
             </>
           )}
+        </s-stack>
+      </s-section>
+
+      {connection.connected && savedStoreAvailable && (
+        <s-section heading="Sync past orders">
+          <s-query-container>
+            <s-stack direction="block" gap="base">
+              <s-paragraph color="subdued">
+                New orders sync on their own. Use this for orders placed before you connected, or to
+                retry orders that failed. Orders already synced are skipped.
+              </s-paragraph>
+              {backfillResult?.message && (
+                <s-banner tone={backfillResult.ok ? "success" : "critical"}>
+                  {backfillResult.message}
+                </s-banner>
+              )}
+              <Form method="post">
+                <input type="hidden" name="intent" value="preview-range" />
+                <s-stack direction="block" gap="base">
+                  <s-grid
+                    gridTemplateColumns={wide("1fr 1fr 1fr auto")}
+                    gap="base"
+                    alignItems="end"
+                  >
+                    <s-date-field
+                      label="From"
+                      name="dateFrom"
+                      defaultValue={backfillResult?.dateFrom}
+                      required
+                    ></s-date-field>
+                    <s-date-field
+                      label="To"
+                      name="dateTo"
+                      defaultValue={backfillResult?.dateTo}
+                      required
+                    ></s-date-field>
+                    <s-select label="Status" name="orderView" value={orderView} key={orderView}>
+                      {ORDER_VIEWS.map((view) => (
+                        <s-option key={view.key} value={view.key}>
+                          {view.label}
+                        </s-option>
+                      ))}
+                    </s-select>
+                    <s-button
+                      type="submit"
+                      variant={previewResult ? "secondary" : "primary"}
+                      {...(pendingIntent === "preview-range" && !pendingDirection
+                        ? { loading: true }
+                        : busy
+                          ? { disabled: true }
+                          : {})}
+                    >
+                      Preview
+                    </s-button>
+                  </s-grid>
+                  <s-text color="subdued">
+                    Orders older than 60 days appear only if this app has the read_all_orders
+                    permission.
+                  </s-text>
+                </s-stack>
+              </Form>
+            </s-stack>
+          </s-query-container>
         </s-section>
       )}
 
-      <s-section heading="Privacy" padding="base">
+      {connection.connected && savedStoreAvailable && previewResult && (
+        <PreviewResults
+          result={previewResult}
+          pendingIntent={pendingIntent}
+          pendingDirection={pendingDirection}
+          busy={busy}
+        />
+      )}
+
+      <s-stack direction="inline" justifyContent="center" padding="base">
         <s-link href="/privacy" target="_blank">
-          View our privacy policy
+          Privacy policy
         </s-link>
-      </s-section>
+      </s-stack>
     </s-page>
   );
 }
