@@ -32,8 +32,8 @@ export function mapOrder(order, shop, store = null) {
   return {
     source: "shopify",
     shop_domain: shop,
-    // Sellfern store to file this order under. When null the platform falls
-    // back to mapping by shop_domain.
+    // Sellfern store to file this order under. The id is null only for shops that
+    // typed a store name before stores were picked by id.
     store_id: store?.id || null,
     store_name: store?.name || null,
     order_id: String(order.id),

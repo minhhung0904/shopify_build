@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Form, useActionData, useLoaderData, useNavigation } from "react-router";
 import { apiVersion, authenticate, sessionStorage } from "../shopify.server";
 import { explainForbidden } from "../shopify-forbidden.server";
@@ -122,7 +123,11 @@ export const action = async ({ request }) => {
   }
   if (intent === "remove-store") {
     await clearStore(session.shop);
-    return { ok: true, intent: "remove-store", message: "Store selection removed." };
+    return {
+      ok: true,
+      intent: "remove-store",
+      message: "Store removed. New orders will not sync until you choose a store.",
+    };
   }
 
   if (intent === "save-store") {
@@ -190,6 +195,7 @@ const ICONS = {
     "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
   check: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 12l2 2 4-4",
   alert: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 8v4M12 16h.01",
+  close: "M18 6 6 18M6 6l12 12",
   left: "m15 18-6-6 6-6",
   right: "m9 18 6-6-6-6",
   loader: "M21 12a9 9 0 1 1-6.219-8.56",
@@ -225,6 +231,68 @@ function Alert({ tone, children }) {
       <div>{children}</div>
     </div>
   );
+}
+
+// Errors stay longer: they can be long, and the merchant may need to copy them.
+const TOAST_MS = { success: 5000, critical: 12000 };
+
+/**
+ * Shows the message of the last action in the top right corner, then hides it.
+ * Pauses while the pointer or keyboard focus is on it.
+ */
+function Toast({ result }) {
+  const [toast, setToast] = useState(null);
+  const [paused, setPaused] = useState(false);
+
+  // Every action returns a new object, so repeating an action shows its message again.
+  useEffect(() => {
+    if (!result?.message) return;
+    setPaused(false);
+    setToast({ tone: result.ok ? "success" : "critical", message: result.message });
+  }, [result]);
+
+  useEffect(() => {
+    if (!toast || paused) return undefined;
+    const timer = setTimeout(() => setToast(null), TOAST_MS[toast.tone]);
+    return () => clearTimeout(timer);
+  }, [toast, paused]);
+
+  return (
+    // Always mounted: screen readers only announce changes inside an existing live region.
+    <div className="sf sf-toast-area" aria-live="polite">
+      {toast && (
+        <div
+          className={`sf-alert sf-alert-${toast.tone} sf-toast`}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={() => setPaused(false)}
+        >
+          <Icon name={toast.tone === "success" ? "check" : "alert"} />
+          <div>{toast.message}</div>
+          <button type="button" aria-label="Dismiss" onClick={() => setToast(null)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Why new orders are not syncing right now, or null when they are. */
+function notSyncingReason({ connection, savedStoreAvailable, storesError }) {
+  const later = 'Orders placed until then can be sent later with "Sync past orders".';
+  if (!connection.connected) {
+    return `Connect your Sellfern account and choose a store to start. ${later}`;
+  }
+  // The list could not be loaded, so nothing is known about the saved store.
+  if (savedStoreAvailable || storesError) return null;
+  if (connection.storeId) {
+    return `The store "${connection.storeName}" is no longer available in Sellfern. Choose another store. ${later}`;
+  }
+  // Shops that typed a store name before stores were picked by id still sync to it.
+  if (connection.storeName) return null;
+  return `Choose a store to start. ${later}`;
 }
 
 /** The pressed button shows a spinner; every other button is disabled meanwhile. */
@@ -459,7 +527,6 @@ export default function Index() {
 
   const isBackfill = result?.intent === "preview-range" || result?.intent === "sync-range";
   const backfillResult = isBackfill ? result : null;
-  const connectionResult = isBackfill ? null : result;
   const previewResult = result?.intent === "preview-range" && result.ok ? result : null;
 
   // Locked (read-only) once a store is saved, until the merchant clicks Change.
@@ -474,230 +541,235 @@ export default function Index() {
     (result?.intent === "save-store" && !result.ok);
   const selectedStoreId = String(result?.storeId ?? connection.storeId ?? stores[0]?.id ?? "");
   const orderView = backfillResult?.orderView ?? "all";
+  const notSyncing = notSyncingReason({ connection, savedStoreAvailable, storesError });
 
   return (
-    <s-page heading="Order Sync" inlineSize="base">
-      <div className="sf">
-        <header className="sf-header">
-          <img src={logoUrl} alt="Sellfern" width="360" height="113" />
-          <p>Send Shopify orders to Sellfern automatically</p>
-        </header>
+    <>
+      {/* Outside s-page, whose layout would otherwise pin "fixed" to the page content. */}
+      <Toast result={result} />
+      <s-page heading="Order Sync" inlineSize="base">
+        <div className="sf">
+          <header className="sf-header">
+            <img src={logoUrl} alt="Sellfern" width="360" height="113" />
+            <p>Send Shopify orders to Sellfern automatically</p>
+          </header>
 
-        <section className="sf-card">
-          <div className="sf-card-head">
-            <h2>Connection</h2>
-          </div>
+          <section className="sf-card">
+            <div className="sf-card-head">
+              <h2>Connection</h2>
+            </div>
 
-          {/* Without this, a rejected token fails silently and looks like the
-              form simply didn't do anything. */}
-          {connectionResult?.message && (
-            <Alert tone={connectionResult.ok ? "success" : "critical"}>
-              {connectionResult.message}
-            </Alert>
-          )}
+            {notSyncing && (
+              <Alert tone="warning">
+                <strong>New orders are not syncing yet.</strong> {notSyncing}
+              </Alert>
+            )}
 
-          {connection.connected ? (
-            <SettingRow
-              icon="plug"
-              title="Sellfern account"
-              badge="Connected"
-              badgeTone="success"
-              description={`Integration token ending in ${connection.hint}`}
-            >
-              <ActionButton
-                intent="disconnect"
-                variant="danger"
-                pending={pendingIntent === "disconnect"}
-                busy={busy}
-              >
-                Disconnect
-              </ActionButton>
-            </SettingRow>
-          ) : (
-            <>
+            {connection.connected ? (
               <SettingRow
                 icon="plug"
                 title="Sellfern account"
-                badge="Not connected"
-                badgeTone="warning"
-                description="Orders placed before you connect are not sent automatically."
-              />
-              <div className="sf-form-panel">
-                <div className="sf-inline-form">
-                  <Form method="post">
-                    <label className="sf-field">
-                      <span>Integration token</span>
-                      <input type="text" name="token" autoComplete="off" spellCheck="false" />
-                    </label>
-                    <SubmitButton variant="primary" pending={connecting} busy={busy}>
-                      Connect
-                    </SubmitButton>
-                  </Form>
-                </div>
-                <p className="sf-hint">
-                  Create one in Sellfern under Settings → API Tokens, then paste it here.
-                </p>
-              </div>
-            </>
-          )}
-
-          {connection.connected && (
-            <SettingRow
-              icon="store"
-              title="Sellfern store"
-              badge={savedStoreAvailable ? connection.storeName : "Not selected"}
-              badgeTone={savedStoreAvailable ? "current" : "warning"}
-              description={
-                savedStoreAvailable
-                  ? "New orders are saved to this store."
-                  : "Choose where new orders should be saved."
-              }
-            >
-              {!editing && (
-                <>
-                  <ActionButton
-                    intent="edit-store"
-                    pending={pendingIntent === "edit-store"}
-                    busy={busy}
-                  >
-                    Change
-                  </ActionButton>
-                  <ActionButton
-                    intent="remove-store"
-                    variant="danger"
-                    pending={pendingIntent === "remove-store"}
-                    busy={busy}
-                  >
-                    Remove
-                  </ActionButton>
-                </>
-              )}
-            </SettingRow>
-          )}
-
-          {connection.connected && editing && (
-            <div className="sf-form-panel">
-              {storesError && (
-                <Alert tone="critical">Could not load Shopify stores: {storesError}</Alert>
-              )}
-              {!storesError && stores.length === 0 && (
-                <Alert tone="warning">
-                  No active Shopify stores were found. Create one in Sellfern under Settings →
-                  Stores first.
-                </Alert>
-              )}
-              {stores.length > 0 && (
-                <div className="sf-inline-form">
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="save-store" />
-                    <label className="sf-field">
-                      <span>Shopify store</span>
-                      <select name="storeId" defaultValue={selectedStoreId} key={selectedStoreId}>
-                        {stores.map((store) => (
-                          <option key={store.id} value={String(store.id)}>
-                            {store.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <SubmitButton
-                      variant="primary"
-                      pending={pendingIntent === "save-store"}
-                      busy={busy}
-                    >
-                      Save
-                    </SubmitButton>
-                  </Form>
-                  {/* Only offer Cancel when there's a saved store to fall back to. */}
-                  {savedStoreAvailable && (
-                    <ActionButton
-                      intent="cancel-store-edit"
-                      pending={pendingIntent === "cancel-store-edit"}
-                      busy={busy}
-                    >
-                      Cancel
-                    </ActionButton>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {connection.connected && savedStoreAvailable && (
-          <section className="sf-card">
-            <div className="sf-card-head">
-              <div>
-                <h2>Sync past orders</h2>
-                <p>
-                  New orders sync on their own. Use this for older orders or to retry failed ones.
-                  Orders already synced are skipped.
-                </p>
-              </div>
-            </div>
-            <div className="sf-card-body">
-              {backfillResult?.message && (
-                <Alert tone={backfillResult.ok ? "success" : "critical"}>
-                  {backfillResult.message}
-                </Alert>
-              )}
-              <Form method="post" className="sf-filter">
-                <input type="hidden" name="intent" value="preview-range" />
-                <label className="sf-field">
-                  <span>From</span>
-                  <input
-                    type="date"
-                    name="dateFrom"
-                    defaultValue={backfillResult?.dateFrom}
-                    required
-                  />
-                </label>
-                <label className="sf-field">
-                  <span>To</span>
-                  <input type="date" name="dateTo" defaultValue={backfillResult?.dateTo} required />
-                </label>
-                <label className="sf-field">
-                  <span>Status</span>
-                  <select name="orderView" defaultValue={orderView}>
-                    {ORDER_VIEWS.map((view) => (
-                      <option key={view.key} value={view.key}>
-                        {view.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <SubmitButton
-                  variant={previewResult ? undefined : "primary"}
-                  icon="search"
-                  pending={pendingIntent === "preview-range" && !pendingDirection}
+                badge="Connected"
+                badgeTone="success"
+                description={`Integration token ending in ${connection.hint}`}
+              >
+                <ActionButton
+                  intent="disconnect"
+                  variant="danger"
+                  pending={pendingIntent === "disconnect"}
                   busy={busy}
                 >
-                  Preview
-                </SubmitButton>
-              </Form>
-              <p className="sf-hint">
-                Orders older than 60 days appear only if this app has the read_all_orders
-                permission.
-              </p>
-            </div>
+                  Disconnect
+                </ActionButton>
+              </SettingRow>
+            ) : (
+              <>
+                <SettingRow
+                  icon="plug"
+                  title="Sellfern account"
+                  badge="Not connected"
+                  badgeTone="warning"
+                  description="Paste an integration token to connect."
+                />
+                <div className="sf-form-panel">
+                  <div className="sf-inline-form">
+                    <Form method="post">
+                      <label className="sf-field">
+                        <span>Integration token</span>
+                        <input type="text" name="token" autoComplete="off" spellCheck="false" />
+                      </label>
+                      <SubmitButton variant="primary" pending={connecting} busy={busy}>
+                        Connect
+                      </SubmitButton>
+                    </Form>
+                  </div>
+                  <p className="sf-hint">
+                    Create one in Sellfern under Settings → API Tokens, then paste it here.
+                  </p>
+                </div>
+              </>
+            )}
+
+            {connection.connected && (
+              <SettingRow
+                icon="store"
+                title="Sellfern store"
+                badge={savedStoreAvailable ? connection.storeName : "Not selected"}
+                badgeTone={savedStoreAvailable ? "current" : "warning"}
+                description={
+                  savedStoreAvailable
+                    ? "New orders are saved to this store."
+                    : !connection.storeId && connection.storeName
+                      ? `New orders still go to "${connection.storeName}". Choose a store to confirm it.`
+                      : "Choose where new orders should be saved."
+                }
+              >
+                {!editing && (
+                  <>
+                    <ActionButton
+                      intent="edit-store"
+                      pending={pendingIntent === "edit-store"}
+                      busy={busy}
+                    >
+                      Change
+                    </ActionButton>
+                    <ActionButton
+                      intent="remove-store"
+                      variant="danger"
+                      pending={pendingIntent === "remove-store"}
+                      busy={busy}
+                    >
+                      Remove
+                    </ActionButton>
+                  </>
+                )}
+              </SettingRow>
+            )}
+
+            {connection.connected && editing && (
+              <div className="sf-form-panel">
+                {storesError && (
+                  <Alert tone="critical">Could not load Shopify stores: {storesError}</Alert>
+                )}
+                {!storesError && stores.length === 0 && (
+                  <Alert tone="warning">
+                    No active Shopify stores were found. Create one in Sellfern under Settings →
+                    Stores first.
+                  </Alert>
+                )}
+                {stores.length > 0 && (
+                  <div className="sf-inline-form">
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="save-store" />
+                      <label className="sf-field">
+                        <span>Shopify store</span>
+                        <select name="storeId" defaultValue={selectedStoreId} key={selectedStoreId}>
+                          {stores.map((store) => (
+                            <option key={store.id} value={String(store.id)}>
+                              {store.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <SubmitButton
+                        variant="primary"
+                        pending={pendingIntent === "save-store"}
+                        busy={busy}
+                      >
+                        Save
+                      </SubmitButton>
+                    </Form>
+                    {/* Only offer Cancel when there's a saved store to fall back to. */}
+                    {savedStoreAvailable && (
+                      <ActionButton
+                        intent="cancel-store-edit"
+                        pending={pendingIntent === "cancel-store-edit"}
+                        busy={busy}
+                      >
+                        Cancel
+                      </ActionButton>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
-        )}
 
-        {connection.connected && savedStoreAvailable && previewResult && (
-          <PreviewResults
-            result={previewResult}
-            pendingIntent={pendingIntent}
-            pendingDirection={pendingDirection}
-            busy={busy}
-          />
-        )}
+          {connection.connected && savedStoreAvailable && (
+            <section className="sf-card">
+              <div className="sf-card-head">
+                <div>
+                  <h2>Sync past orders</h2>
+                  <p>
+                    New orders sync on their own. Use this for older orders or to retry failed ones.
+                    Orders already synced are skipped.
+                  </p>
+                </div>
+              </div>
+              <div className="sf-card-body">
+                <Form method="post" className="sf-filter">
+                  <input type="hidden" name="intent" value="preview-range" />
+                  <label className="sf-field">
+                    <span>From</span>
+                    <input
+                      type="date"
+                      name="dateFrom"
+                      defaultValue={backfillResult?.dateFrom}
+                      required
+                    />
+                  </label>
+                  <label className="sf-field">
+                    <span>To</span>
+                    <input
+                      type="date"
+                      name="dateTo"
+                      defaultValue={backfillResult?.dateTo}
+                      required
+                    />
+                  </label>
+                  <label className="sf-field">
+                    <span>Status</span>
+                    <select name="orderView" defaultValue={orderView}>
+                      {ORDER_VIEWS.map((view) => (
+                        <option key={view.key} value={view.key}>
+                          {view.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <SubmitButton
+                    variant={previewResult ? undefined : "primary"}
+                    icon="search"
+                    pending={pendingIntent === "preview-range" && !pendingDirection}
+                    busy={busy}
+                  >
+                    Preview
+                  </SubmitButton>
+                </Form>
+                <p className="sf-hint">
+                  Orders older than 60 days appear only if this app has the read_all_orders
+                  permission.
+                </p>
+              </div>
+            </section>
+          )}
 
-        <footer className="sf-footer">
-          <a href="/privacy" target="_blank" rel="noreferrer">
-            Privacy policy
-          </a>
-        </footer>
-      </div>
-    </s-page>
+          {connection.connected && savedStoreAvailable && previewResult && (
+            <PreviewResults
+              result={previewResult}
+              pendingIntent={pendingIntent}
+              pendingDirection={pendingDirection}
+              busy={busy}
+            />
+          )}
+
+          <footer className="sf-footer">
+            <a href="/privacy" target="_blank" rel="noreferrer">
+              Privacy policy
+            </a>
+          </footer>
+        </div>
+      </s-page>
+    </>
   );
 }

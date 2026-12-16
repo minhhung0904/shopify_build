@@ -50,7 +50,7 @@ export async function getConnection(shop) {
 
 /**
  * The Sellfern store to file this shop's orders under, or null when the merchant
- * hasn't set one (the platform then maps by shop domain, creating a store if needed).
+ * hasn't set one. New orders are not sent until a store is set.
  *
  * `id` is null for shops that typed a store name before stores were picked by id.
  * Their orders must keep going out under that name until they pick a store.
