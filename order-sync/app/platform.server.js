@@ -127,13 +127,9 @@ export async function verifyToken(token) {
  * merchant's organization in Sellfern (Settings → Stores).
  *
  * Returns { exists, store }. Throws PlatformError on a bad token or transport error.
- * If PLATFORM_CHECK_STORE_PATH is unset the platform can't be asked, so we
- * report unknown (exists: null) rather than a false negative.
  */
 export async function checkStore(token, storeId) {
-  const path = process.env.PLATFORM_CHECK_STORE_PATH;
-  if (!path) return { exists: null, checked: false };
-
+  const path = process.env.PLATFORM_CHECK_STORE_PATH || "/api/v2/shopify/check-store";
   const response = await post(path, token, { store_id: storeId });
   const json = await response.json().catch(() => ({}));
   // sendSuccess wraps the payload as { success, data: { exists } }.

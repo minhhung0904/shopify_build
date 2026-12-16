@@ -86,8 +86,9 @@ Body:   { "store_id": "101" }
   `exists: false` nếu store không còn dùng được.
 - Token sai → **4xx**.
 
-Bắt buộc cấu hình `PLATFORM_CHECK_STORE_PATH`: thiếu nó thì merchant không lưu
-được store.
+Không cấu hình thì app dùng mặc định: `PLATFORM_STORES_PATH` là
+`/api/v2/shopify/stores`, `PLATFORM_CHECK_STORE_PATH` là
+`/api/v2/shopify/check-store`.
 
 ---
 
