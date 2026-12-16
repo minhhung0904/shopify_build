@@ -746,10 +746,6 @@ export default function Index() {
                     Preview
                   </SubmitButton>
                 </Form>
-                <p className="sf-hint">
-                  Orders older than 60 days appear only if this app has the read_all_orders
-                  permission.
-                </p>
               </div>
             </section>
           )}
