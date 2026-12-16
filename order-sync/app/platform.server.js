@@ -123,11 +123,10 @@ export async function verifyToken(token) {
 }
 
 /**
- * Asks the platform whether `storeName` matches a store the merchant configured
- * in Sellfern (Settings → Stores), so we can warn before syncing orders under a
- * name the platform doesn't know.
+ * Asks the platform whether `storeId` is an active Shopify store of the
+ * merchant's organization in Sellfern (Settings → Stores).
  *
- * Returns { exists }. Throws PlatformError on a bad token or transport error.
+ * Returns { exists, store }. Throws PlatformError on a bad token or transport error.
  * If PLATFORM_CHECK_STORE_PATH is unset the platform can't be asked, so we
  * report unknown (exists: null) rather than a false negative.
  */

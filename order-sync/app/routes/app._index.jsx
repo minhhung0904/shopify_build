@@ -42,7 +42,7 @@ export const action = async ({ request }) => {
   const intent = formData.get("intent");
 
   if (intent === "preview-range" || intent === "sync-range") {
-    if (!(await getStore(session.shop))) {
+    if (!(await getStore(session.shop))?.id) {
       return { ok: false, intent, message: "Select and save a Shopify store first." };
     }
     const dateFrom = String(formData.get("dateFrom") || "").trim();

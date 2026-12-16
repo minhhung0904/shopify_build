@@ -62,24 +62,32 @@ Header: X-API-Key: <token>
 
 Nếu nền tảng chưa có endpoint này thì bỏ trống, app sẽ chấp nhận token luôn.
 
-### (Tuỳ chọn) Endpoint kiểm tra tên store
+### Endpoint danh sách và kiểm tra store
 
-Merchant nhập **tên store** ở trang settings của app (khớp với store cấu hình
-bên nền tảng). App có nút **Check & save store** gọi endpoint này để báo sớm nếu
-tên chưa tồn tại — thay vì để đơn rơi vào "store mismatch" âm thầm.
+Merchant chọn store từ danh sách ở trang settings của app. App lưu **ID** của
+store, vì tên có thể trùng hoặc đổi.
+
+```
+POST <PLATFORM_STORES_PATH>
+Header: X-API-Key: <token>
+Body:   {}
+```
+
+- Trả **2xx** với `{ "data": { "stores": [{ "id": 101, "name": "My Shopify Store" }] } }`:
+  các store Shopify đang hoạt động trong org của merchant.
 
 ```
 POST <PLATFORM_CHECK_STORE_PATH>
 Header: X-API-Key: <token>
-Body:   { "store_name": "My Etsy Store" }
+Body:   { "store_id": "101" }
 ```
 
-- Trả **2xx** với body `{ "exists": true|false }` (app đọc `data.exists` hoặc
-  `exists`). `true` nếu tên khớp một store (hoặc alias) trong org của merchant.
+- Trả **2xx** với `{ "data": { "exists": true, "store": { "id": 101, "name": "My Shopify Store" } } }`;
+  `exists: false` nếu store không còn dùng được.
 - Token sai → **4xx**.
 
-Nếu nền tảng chưa có endpoint này thì bỏ trống `PLATFORM_CHECK_STORE_PATH`; app
-vẫn cho lưu tên store nhưng không kiểm tra được.
+Bắt buộc cấu hình `PLATFORM_CHECK_STORE_PATH`: thiếu nó thì merchant không lưu
+được store.
 
 ---
 
@@ -108,7 +116,8 @@ X-Idempotency-Key: <shop-domain>:<order-id>
 {
   "source": "shopify",
   "shop_domain": "vcn-store.myshopify.com",
-  "store_name": "My Etsy Store",
+  "store_id": "101",
+  "store_name": "My Shopify Store",
   "order_id": "5678901234567",
   "order_number": "#1001",
   "created_at": "2026-07-15T10:30:00-04:00",
@@ -158,7 +167,8 @@ X-Idempotency-Key: <shop-domain>:<order-id>
 |---|---|---|
 | `source` | string | Luôn là `"shopify"`. |
 | `shop_domain` | string | Domain `.myshopify.com` của store. Xác định store gửi đơn. |
-| `store_name` | string \| null | Tên store do merchant nhập ở trang settings của app, khớp với store cấu hình bên nền tảng. Nếu có, nền tảng **nên lưu đơn theo tên này** thay vì map theo `shop_domain`. `null` nếu merchant chưa nhập. |
+| `store_id` | string \| null | ID store merchant đã chọn. Nếu có, nền tảng **phải lưu đơn vào đúng store này**; store không còn dùng được thì trả 4xx. `null` nếu merchant chưa chọn store theo ID. |
+| `store_name` | string \| null | Tên store. Chỉ dùng để xác định store khi `store_id` là `null` (shop đã nhập tên từ phiên bản cũ). Cả hai cùng `null` thì map theo `shop_domain`. |
 | `order_id` | string | ID đơn của Shopify. Duy nhất trong 1 store. |
 | `order_number` | string | Số đơn hiển thị cho khách, ví dụ `#1001`. |
 | `created_at` | string | ISO 8601, có timezone. |
