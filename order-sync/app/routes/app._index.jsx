@@ -13,6 +13,10 @@ import {
   saveStore,
   saveToken,
 } from "../credentials.server";
+import stylesUrl from "../styles/order-sync.css?url";
+import logoUrl from "../assets/sellfern-logo.webp";
+
+export const links = () => [{ rel: "stylesheet", href: stylesUrl }];
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
@@ -176,6 +180,82 @@ export const action = async ({ request }) => {
   return { ok: true, message: "Connected." };
 };
 
+// Lucide outlines, the icon set the Sellfern web app uses.
+const ICONS = {
+  plug: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z",
+  store:
+    "m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4M2 7h20M22 7v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7",
+  search: "m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+  refresh:
+    "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
+  check: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 12l2 2 4-4",
+  alert: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 8v4M12 16h.01",
+  left: "m15 18-6-6 6-6",
+  right: "m9 18 6-6-6-6",
+  loader: "M21 12a9 9 0 1 1-6.219-8.56",
+};
+
+function Icon({ name, size = 16, className }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+function Pill({ tone, children }) {
+  return <span className={`sf-pill${tone ? ` sf-pill-${tone}` : ""}`}>{children}</span>;
+}
+
+function Alert({ tone, children }) {
+  return (
+    <div className={`sf-alert sf-alert-${tone}`} role={tone === "critical" ? "alert" : "status"}>
+      <Icon name={tone === "success" ? "check" : "alert"} />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+/** The pressed button shows a spinner; every other button is disabled meanwhile. */
+function SubmitButton({ variant, icon, iconEnd, pending, busy, children }) {
+  return (
+    <button
+      type="submit"
+      className={`sf-btn${variant ? ` sf-btn-${variant}` : ""}`}
+      disabled={busy}
+      aria-busy={pending || undefined}
+    >
+      {pending ? <Icon name="loader" className="sf-spin" /> : icon && <Icon name={icon} />}
+      {children}
+      {iconEnd && !pending && <Icon name={iconEnd} />}
+    </button>
+  );
+}
+
+/** A button that posts one intent, plus any hidden fields the action needs. */
+function ActionButton({ intent, fields = {}, ...button }) {
+  return (
+    <Form method="post">
+      <input type="hidden" name="intent" value={intent} />
+      {Object.entries(fields).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value ?? ""} />
+      ))}
+      <SubmitButton {...button} />
+    </Form>
+  );
+}
+
 /** "PARTIALLY_REFUNDED" -> "Partially refunded", as the Orders page writes it. */
 function formatStatusLabel(status) {
   if (!status) return "—";
@@ -186,9 +266,7 @@ function formatStatusLabel(status) {
 function formatDate(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso ?? "—";
-  return date
-    .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    .replaceAll(" ", "\u00a0"); // keep the date on one line in the table
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function formatMoney(amount, currency) {
@@ -205,134 +283,88 @@ function formatCount(count, exact) {
   return `${count.toLocaleString("en-US")}${exact ? "" : "+"}`;
 }
 
-function financialTone(status) {
-  switch (status) {
-    case "PAID":
-    case "PARTIALLY_PAID":
-      return "success";
-    case "AUTHORIZED":
-      return "info";
-    case "PENDING":
-      return "warning";
-    case "PARTIALLY_REFUNDED":
-    case "REFUNDED":
-      return "caution";
-    case "VOIDED":
-    case "EXPIRED":
-      return "critical";
-    default:
-      return "auto";
-  }
-}
+const FINANCIAL_TONES = {
+  PAID: "success",
+  PARTIALLY_PAID: "warning",
+  AUTHORIZED: "info",
+  PENDING: "warning",
+  VOIDED: "critical",
+  EXPIRED: "critical",
+};
 
-function fulfillmentTone(status) {
-  switch (status) {
-    case "FULFILLED":
-      return "success";
-    case "PARTIALLY_FULFILLED":
-    case "ON_HOLD":
-      return "warning";
-    case "SCHEDULED":
-      return "info";
-    case "UNFULFILLED":
-    case "RESTOCKED":
-      return "caution";
-    default:
-      return "auto";
-  }
-}
-
-// Side by side when the card is wide enough, stacked on a phone. Needs an
-// <s-query-container> around the grid.
-const wide = (columns) => `@container (inline-size > 560px) ${columns}, 1fr`;
+const FULFILLMENT_TONES = {
+  FULFILLED: "success",
+  PARTIALLY_FULFILLED: "warning",
+  ON_HOLD: "warning",
+  UNFULFILLED: "warning",
+  SCHEDULED: "info",
+};
 
 /** One line of the Connection card: icon, title, status and what it means, then actions. */
-function SettingRow({ icon, title, badge, badgeTone, description, actions }) {
+function SettingRow({ icon, title, badge, badgeTone, description, children }) {
   return (
-    <s-query-container>
-      <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
-        <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center">
-          <s-box padding="small-200" background="subdued" borderRadius="base">
-            <s-icon type={icon}></s-icon>
-          </s-box>
-          <s-stack direction="block" gap="small-400">
-            <s-stack direction="inline" gap="small-200" alignItems="center">
-              <s-text type="strong">{title}</s-text>
-              <s-badge tone={badgeTone}>{badge}</s-badge>
-            </s-stack>
-            <s-text color="subdued">{description}</s-text>
-          </s-stack>
-        </s-grid>
-        {actions && (
-          <s-stack direction="inline" gap="small-200" alignItems="center">
-            {actions}
-          </s-stack>
-        )}
-      </s-grid>
-    </s-query-container>
-  );
-}
-
-/** A button that posts one intent, plus any hidden fields the action needs. */
-function ActionButton({ intent, fields = {}, pending, busy, children, ...button }) {
-  // React 18 stringifies props on custom elements, so disabled={false} renders
-  // as disabled="false" — and to a web component any present attribute counts
-  // as true, which leaves the button permanently unclickable. Only pass the
-  // attribute when it should actually apply. (React 19 handles this itself.)
-  const state = pending ? { loading: true } : busy ? { disabled: true } : {};
-  return (
-    <Form method="post">
-      <input type="hidden" name="intent" value={intent} />
-      {Object.entries(fields).map(([name, value]) => (
-        <input key={name} type="hidden" name={name} value={value ?? ""} />
-      ))}
-      <s-button type="submit" {...button} {...state}>
-        {children}
-      </s-button>
-    </Form>
+    <div className="sf-row">
+      <div className="sf-row-icon">
+        <Icon name={icon} size={20} />
+      </div>
+      <div className="sf-row-text">
+        <div className="sf-row-title">
+          {title}
+          <Pill tone={badgeTone}>{badge}</Pill>
+        </div>
+        <p>{description}</p>
+      </div>
+      {children && <div className="sf-actions">{children}</div>}
+    </div>
   );
 }
 
 function OrdersTable({ orders }) {
   return (
-    <s-table variant="auto">
-      <s-table-header-row>
-        <s-table-header listSlot="primary">Order</s-table-header>
-        <s-table-header listSlot="labeled">Date</s-table-header>
-        <s-table-header listSlot="labeled">Customer</s-table-header>
-        <s-table-header listSlot="labeled">Items</s-table-header>
-        <s-table-header listSlot="labeled">Payment</s-table-header>
-        <s-table-header listSlot="labeled">Fulfillment</s-table-header>
-        <s-table-header listSlot="labeled" format="currency">
-          Total
-        </s-table-header>
-      </s-table-header-row>
-      <s-table-body>
-        {orders.map((order) => (
-          <s-table-row key={order.id}>
-            <s-table-cell>
-              <s-text type="strong">{order.name}</s-text>
-            </s-table-cell>
-            <s-table-cell>{formatDate(order.createdAt)}</s-table-cell>
-            <s-table-cell>{order.customerName || "—"}</s-table-cell>
-            <s-table-cell>
-              <s-text color="subdued">{order.items || "—"}</s-text>
-            </s-table-cell>
-            <s-table-cell>
-              <s-badge tone={financialTone(order.financialStatus)}>
-                {formatStatusLabel(order.financialStatus)}
-              </s-badge>
-            </s-table-cell>
-            <s-table-cell>
-              <s-badge tone={fulfillmentTone(order.fulfillmentStatus)}>
-                {formatStatusLabel(order.fulfillmentStatus)}
-              </s-badge>
-            </s-table-cell>
-            <s-table-cell>{formatMoney(order.total, order.currency)}</s-table-cell>
-          </s-table-row>
-        ))}
-      </s-table-body>
-    </s-table>
+    <div className="sf-table-wrap">
+      <table className="sf-table">
+        <thead>
+          <tr>
+            <th scope="col">Order</th>
+            <th scope="col">Date</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Items</th>
+            <th scope="col">Payment</th>
+            <th scope="col">Fulfillment</th>
+            <th scope="col">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map((order) => (
+            <tr key={order.id}>
+              <td data-label="Order" className="sf-strong sf-nowrap">
+                {order.name}
+              </td>
+              <td data-label="Date" className="sf-nowrap">
+                {formatDate(order.createdAt)}
+              </td>
+              <td data-label="Customer">{order.customerName || "—"}</td>
+              <td data-label="Items" className="sf-muted">
+                {order.items || "—"}
+              </td>
+              <td data-label="Payment">
+                <Pill tone={FINANCIAL_TONES[order.financialStatus]}>
+                  {formatStatusLabel(order.financialStatus)}
+                </Pill>
+              </td>
+              <td data-label="Fulfillment">
+                <Pill tone={FULFILLMENT_TONES[order.fulfillmentStatus]}>
+                  {formatStatusLabel(order.fulfillmentStatus)}
+                </Pill>
+              </td>
+              <td data-label="Total" className="sf-strong sf-nowrap">
+                {formatMoney(order.total, order.currency)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -349,73 +381,70 @@ function PreviewResults({ result, pendingIntent, pendingDirection, busy }) {
 
   if (orders.length === 0) {
     return (
-      <s-section heading="Orders found">
-        <s-stack direction="block" gap="small-200" alignItems="center" padding="large">
-          <s-icon type="order" tone="neutral"></s-icon>
-          <s-text type="strong">No orders match</s-text>
-          <s-text color="subdued">Try a wider date range or another status.</s-text>
-        </s-stack>
-      </s-section>
+      <section className="sf-card">
+        <div className="sf-empty">
+          <h3>No orders match</h3>
+          <p>Try a wider date range or another status.</p>
+        </div>
+      </section>
     );
   }
 
   return (
-    <s-section heading="Orders found">
-      <s-query-container>
-        <s-stack direction="block" gap="base">
-          <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
-            <s-stack direction="inline" gap="small-200" alignItems="center">
-              {breakdown.map((row) => (
-                <s-badge key={row.key} tone={row.key === orderView ? "info" : "neutral"}>
-                  {row.label} {formatCount(row.count, row.exact)}
-                </s-badge>
-              ))}
-            </s-stack>
+    <section className="sf-card">
+      <div className="sf-card-head">
+        <h2>Orders found</h2>
+        <ActionButton
+          intent="sync-range"
+          fields={filter}
+          variant="primary"
+          icon="refresh"
+          pending={pendingIntent === "sync-range"}
+          busy={busy}
+        >
+          Sync {count} {total === 1 ? "order" : "orders"}
+        </ActionButton>
+        <div className="sf-actions" style={{ flexBasis: "100%" }}>
+          {breakdown.map((row) => (
+            <Pill key={row.key} tone={row.key === orderView ? "current" : undefined}>
+              {row.label} {formatCount(row.count, row.exact)}
+            </Pill>
+          ))}
+        </div>
+      </div>
+
+      <OrdersTable orders={orders} />
+
+      <div className="sf-pager">
+        <span>
+          {pageStart}–{pageEnd} of {count} orders
+        </span>
+        <div className="sf-actions">
+          {pageInfo.hasPreviousPage && (
             <ActionButton
-              intent="sync-range"
-              fields={filter}
-              variant="primary"
-              pending={pendingIntent === "sync-range"}
+              intent="preview-range"
+              fields={{ ...filter, page, direction: "prev", cursor: pageInfo.startCursor }}
+              icon="left"
+              pending={pendingDirection === "prev"}
               busy={busy}
             >
-              Sync {count} {total === 1 ? "order" : "orders"}
+              Previous
             </ActionButton>
-          </s-grid>
-
-          <OrdersTable orders={orders} />
-
-          <s-grid gridTemplateColumns={wide("1fr auto")} gap="base" alignItems="center">
-            <s-text color="subdued">
-              Showing {pageStart}–{pageEnd} of {count}
-            </s-text>
-            <s-stack direction="inline" gap="small-200">
-              {pageInfo.hasPreviousPage && (
-                <ActionButton
-                  intent="preview-range"
-                  fields={{ ...filter, page, direction: "prev", cursor: pageInfo.startCursor }}
-                  icon="chevron-left"
-                  pending={pendingDirection === "prev"}
-                  busy={busy}
-                >
-                  Previous
-                </ActionButton>
-              )}
-              {pageInfo.hasNextPage && (
-                <ActionButton
-                  intent="preview-range"
-                  fields={{ ...filter, page, direction: "next", cursor: pageInfo.endCursor }}
-                  icon="chevron-right"
-                  pending={pendingDirection === "next"}
-                  busy={busy}
-                >
-                  Next
-                </ActionButton>
-              )}
-            </s-stack>
-          </s-grid>
-        </s-stack>
-      </s-query-container>
-    </s-section>
+          )}
+          {pageInfo.hasNextPage && (
+            <ActionButton
+              intent="preview-range"
+              fields={{ ...filter, page, direction: "next", cursor: pageInfo.endCursor }}
+              iconEnd="right"
+              pending={pendingDirection === "next"}
+              busy={busy}
+            >
+              Next
+            </ActionButton>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -424,9 +453,9 @@ export default function Index() {
   const result = useActionData();
   const navigation = useNavigation();
   const busy = navigation.state !== "idle";
-  // Only the button that was pressed shows a spinner; the others are disabled.
   const pendingIntent = busy ? (navigation.formData?.get("intent") ?? null) : null;
   const pendingDirection = busy ? (navigation.formData?.get("direction") ?? null) : null;
+  const connecting = busy && Boolean(navigation.formData?.has("token"));
 
   const isBackfill = result?.intent === "preview-range" || result?.intent === "sync-range";
   const backfillResult = isBackfill ? result : null;
@@ -443,237 +472,232 @@ export default function Index() {
     !savedStoreAvailable ||
     result?.intent === "edit-store" ||
     (result?.intent === "save-store" && !result.ok);
-  const selectedStoreId = result?.storeId ?? connection.storeId ?? stores[0]?.id ?? "";
+  const selectedStoreId = String(result?.storeId ?? connection.storeId ?? stores[0]?.id ?? "");
   const orderView = backfillResult?.orderView ?? "all";
 
   return (
     <s-page heading="Order Sync" inlineSize="base">
-      <s-section heading="Connection">
-        <s-stack direction="block" gap="base">
+      <div className="sf">
+        <header className="sf-header">
+          <img src={logoUrl} alt="Sellfern" width="360" height="113" />
+          <p>Send Shopify orders to Sellfern automatically</p>
+        </header>
+
+        <section className="sf-card">
+          <div className="sf-card-head">
+            <h2>Connection</h2>
+          </div>
+
           {/* Without this, a rejected token fails silently and looks like the
-            form simply didn't do anything. */}
+              form simply didn't do anything. */}
           {connectionResult?.message && (
-            <s-banner tone={connectionResult.ok ? "success" : "critical"}>
+            <Alert tone={connectionResult.ok ? "success" : "critical"}>
               {connectionResult.message}
-            </s-banner>
+            </Alert>
           )}
 
           {connection.connected ? (
             <SettingRow
-              icon="connect"
+              icon="plug"
               title="Sellfern account"
               badge="Connected"
               badgeTone="success"
               description={`Integration token ending in ${connection.hint}`}
-              actions={
-                <ActionButton
-                  intent="disconnect"
-                  variant="tertiary"
-                  tone="critical"
-                  pending={pendingIntent === "disconnect"}
-                  busy={busy}
-                >
-                  Disconnect
-                </ActionButton>
-              }
-            />
+            >
+              <ActionButton
+                intent="disconnect"
+                variant="danger"
+                pending={pendingIntent === "disconnect"}
+                busy={busy}
+              >
+                Disconnect
+              </ActionButton>
+            </SettingRow>
           ) : (
             <>
               <SettingRow
-                icon="connect"
+                icon="plug"
                 title="Sellfern account"
                 badge="Not connected"
                 badgeTone="warning"
-                description="Connect to start sending new orders to Sellfern. Orders placed before you connect are not sent automatically."
+                description="Orders placed before you connect are not sent automatically."
               />
-              <Form method="post">
-                <s-stack direction="block" gap="base">
-                  <s-text-field
-                    name="token"
-                    label="Integration token"
-                    details="Create one in Sellfern under Settings → API Tokens, then paste it here."
-                    icon="lock"
-                  />
-                  <s-stack direction="inline">
-                    <s-button type="submit" variant="primary" {...(busy ? { loading: true } : {})}>
+              <div className="sf-form-panel">
+                <div className="sf-inline-form">
+                  <Form method="post">
+                    <label className="sf-field">
+                      <span>Integration token</span>
+                      <input type="text" name="token" autoComplete="off" spellCheck="false" />
+                    </label>
+                    <SubmitButton variant="primary" pending={connecting} busy={busy}>
                       Connect
-                    </s-button>
-                  </s-stack>
-                </s-stack>
-              </Form>
+                    </SubmitButton>
+                  </Form>
+                </div>
+                <p className="sf-hint">
+                  Create one in Sellfern under Settings → API Tokens, then paste it here.
+                </p>
+              </div>
             </>
           )}
 
           {connection.connected && (
-            <>
-              <s-divider></s-divider>
-              <SettingRow
-                icon="store"
-                title="Sellfern store"
-                badge={savedStoreAvailable ? connection.storeName : "Not selected"}
-                badgeTone={savedStoreAvailable ? "success" : "warning"}
-                description={
-                  savedStoreAvailable
-                    ? "New orders are saved to this store."
-                    : "Choose where new orders should be saved."
-                }
-                actions={
-                  !editing && (
-                    <>
-                      <ActionButton
-                        intent="edit-store"
-                        pending={pendingIntent === "edit-store"}
-                        busy={busy}
-                      >
-                        Change
-                      </ActionButton>
-                      <ActionButton
-                        intent="remove-store"
-                        variant="tertiary"
-                        tone="critical"
-                        pending={pendingIntent === "remove-store"}
-                        busy={busy}
-                      >
-                        Remove
-                      </ActionButton>
-                    </>
-                  )
-                }
-              />
-
-              {editing && storesError && (
-                <s-banner tone="critical">Could not load Shopify stores: {storesError}</s-banner>
+            <SettingRow
+              icon="store"
+              title="Sellfern store"
+              badge={savedStoreAvailable ? connection.storeName : "Not selected"}
+              badgeTone={savedStoreAvailable ? "current" : "warning"}
+              description={
+                savedStoreAvailable
+                  ? "New orders are saved to this store."
+                  : "Choose where new orders should be saved."
+              }
+            >
+              {!editing && (
+                <>
+                  <ActionButton
+                    intent="edit-store"
+                    pending={pendingIntent === "edit-store"}
+                    busy={busy}
+                  >
+                    Change
+                  </ActionButton>
+                  <ActionButton
+                    intent="remove-store"
+                    variant="danger"
+                    pending={pendingIntent === "remove-store"}
+                    busy={busy}
+                  >
+                    Remove
+                  </ActionButton>
+                </>
               )}
-              {editing && !storesError && stores.length === 0 && (
-                <s-banner tone="warning">
+            </SettingRow>
+          )}
+
+          {connection.connected && editing && (
+            <div className="sf-form-panel">
+              {storesError && (
+                <Alert tone="critical">Could not load Shopify stores: {storesError}</Alert>
+              )}
+              {!storesError && stores.length === 0 && (
+                <Alert tone="warning">
                   No active Shopify stores were found. Create one in Sellfern under Settings →
                   Stores first.
-                </s-banner>
+                </Alert>
               )}
-              {editing && stores.length > 0 && (
-                <s-grid gridTemplateColumns="1fr auto" gap="small-200" alignItems="end">
-                  <Form method="post" key={selectedStoreId}>
+              {stores.length > 0 && (
+                <div className="sf-inline-form">
+                  <Form method="post">
                     <input type="hidden" name="intent" value="save-store" />
-                    <s-grid gridTemplateColumns="1fr auto" gap="small-200" alignItems="end">
-                      <s-select
-                        name="storeId"
-                        label="Shopify store"
-                        value={String(selectedStoreId)}
-                      >
+                    <label className="sf-field">
+                      <span>Shopify store</span>
+                      <select name="storeId" defaultValue={selectedStoreId} key={selectedStoreId}>
                         {stores.map((store) => (
-                          <s-option key={store.id} value={String(store.id)}>
+                          <option key={store.id} value={String(store.id)}>
                             {store.name}
-                          </s-option>
+                          </option>
                         ))}
-                      </s-select>
-                      <s-button
-                        type="submit"
-                        variant="primary"
-                        {...(pendingIntent === "save-store"
-                          ? { loading: true }
-                          : busy
-                            ? { disabled: true }
-                            : {})}
-                      >
-                        Save
-                      </s-button>
-                    </s-grid>
+                      </select>
+                    </label>
+                    <SubmitButton
+                      variant="primary"
+                      pending={pendingIntent === "save-store"}
+                      busy={busy}
+                    >
+                      Save
+                    </SubmitButton>
                   </Form>
                   {/* Only offer Cancel when there's a saved store to fall back to. */}
                   {savedStoreAvailable && (
                     <ActionButton
                       intent="cancel-store-edit"
-                      variant="tertiary"
                       pending={pendingIntent === "cancel-store-edit"}
                       busy={busy}
                     >
                       Cancel
                     </ActionButton>
                   )}
-                </s-grid>
+                </div>
               )}
-            </>
+            </div>
           )}
-        </s-stack>
-      </s-section>
+        </section>
 
-      {connection.connected && savedStoreAvailable && (
-        <s-section heading="Sync past orders">
-          <s-query-container>
-            <s-stack direction="block" gap="base">
-              <s-paragraph color="subdued">
-                New orders sync on their own. Use this for orders placed before you connected, or to
-                retry orders that failed. Orders already synced are skipped.
-              </s-paragraph>
+        {connection.connected && savedStoreAvailable && (
+          <section className="sf-card">
+            <div className="sf-card-head">
+              <div>
+                <h2>Sync past orders</h2>
+                <p>
+                  New orders sync on their own. Use this for older orders or to retry failed ones.
+                  Orders already synced are skipped.
+                </p>
+              </div>
+            </div>
+            <div className="sf-card-body">
               {backfillResult?.message && (
-                <s-banner tone={backfillResult.ok ? "success" : "critical"}>
+                <Alert tone={backfillResult.ok ? "success" : "critical"}>
                   {backfillResult.message}
-                </s-banner>
+                </Alert>
               )}
-              <Form method="post">
+              <Form method="post" className="sf-filter">
                 <input type="hidden" name="intent" value="preview-range" />
-                <s-stack direction="block" gap="base">
-                  <s-grid
-                    gridTemplateColumns={wide("1fr 1fr 1fr auto")}
-                    gap="base"
-                    alignItems="end"
-                  >
-                    <s-date-field
-                      label="From"
-                      name="dateFrom"
-                      defaultValue={backfillResult?.dateFrom}
-                      required
-                    ></s-date-field>
-                    <s-date-field
-                      label="To"
-                      name="dateTo"
-                      defaultValue={backfillResult?.dateTo}
-                      required
-                    ></s-date-field>
-                    <s-select label="Status" name="orderView" value={orderView} key={orderView}>
-                      {ORDER_VIEWS.map((view) => (
-                        <s-option key={view.key} value={view.key}>
-                          {view.label}
-                        </s-option>
-                      ))}
-                    </s-select>
-                    <s-button
-                      type="submit"
-                      variant={previewResult ? "secondary" : "primary"}
-                      {...(pendingIntent === "preview-range" && !pendingDirection
-                        ? { loading: true }
-                        : busy
-                          ? { disabled: true }
-                          : {})}
-                    >
-                      Preview
-                    </s-button>
-                  </s-grid>
-                  <s-text color="subdued">
-                    Orders older than 60 days appear only if this app has the read_all_orders
-                    permission.
-                  </s-text>
-                </s-stack>
+                <label className="sf-field">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    name="dateFrom"
+                    defaultValue={backfillResult?.dateFrom}
+                    required
+                  />
+                </label>
+                <label className="sf-field">
+                  <span>To</span>
+                  <input type="date" name="dateTo" defaultValue={backfillResult?.dateTo} required />
+                </label>
+                <label className="sf-field">
+                  <span>Status</span>
+                  <select name="orderView" defaultValue={orderView}>
+                    {ORDER_VIEWS.map((view) => (
+                      <option key={view.key} value={view.key}>
+                        {view.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <SubmitButton
+                  variant={previewResult ? undefined : "primary"}
+                  icon="search"
+                  pending={pendingIntent === "preview-range" && !pendingDirection}
+                  busy={busy}
+                >
+                  Preview
+                </SubmitButton>
               </Form>
-            </s-stack>
-          </s-query-container>
-        </s-section>
-      )}
+              <p className="sf-hint">
+                Orders older than 60 days appear only if this app has the read_all_orders
+                permission.
+              </p>
+            </div>
+          </section>
+        )}
 
-      {connection.connected && savedStoreAvailable && previewResult && (
-        <PreviewResults
-          result={previewResult}
-          pendingIntent={pendingIntent}
-          pendingDirection={pendingDirection}
-          busy={busy}
-        />
-      )}
+        {connection.connected && savedStoreAvailable && previewResult && (
+          <PreviewResults
+            result={previewResult}
+            pendingIntent={pendingIntent}
+            pendingDirection={pendingDirection}
+            busy={busy}
+          />
+        )}
 
-      <s-stack direction="inline" justifyContent="center" padding="base">
-        <s-link href="/privacy" target="_blank">
-          Privacy policy
-        </s-link>
-      </s-stack>
+        <footer className="sf-footer">
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            Privacy policy
+          </a>
+        </footer>
+      </div>
     </s-page>
   );
 }

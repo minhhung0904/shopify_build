@@ -1,0 +1,482 @@
+/*
+ * Sellfern look for the settings page, matching the Sellfern web app: Inter, teal
+ * primary, slate neutrals, white cards with a thin border. Values are the Tailwind
+ * teal/slate colors the web app uses. Everything is scoped under .sf.
+ */
+.sf {
+  --primary-50: #f0fdfa;
+  --primary-200: #99f6e4;
+  --primary-500: #14b8a6;
+  --primary-700: #0f766e;
+  --primary-800: #115e59;
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-900: #0f172a;
+
+  display: grid;
+  gap: 20px;
+  color: var(--slate-900);
+  font-family:
+    Inter,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+}
+.sf *,
+.sf *::before {
+  box-sizing: border-box;
+}
+.sf h2,
+.sf h3,
+.sf p {
+  margin: 0;
+}
+
+/* Header */
+.sf-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 4px 4px 0;
+}
+.sf-header img {
+  display: block;
+  width: 128px;
+  height: auto;
+}
+.sf-header p {
+  padding-left: 16px;
+  border-left: 1px solid var(--slate-300);
+  color: var(--slate-600);
+  font-weight: 500;
+}
+
+/* Cards */
+.sf-card {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+.sf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--slate-100);
+}
+.sf-card-head h2 {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.sf-card-head p {
+  margin-top: 2px;
+  color: var(--slate-500);
+}
+.sf-card-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+/* Connection rows */
+.sf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+.sf-row + .sf-row,
+.sf-form-panel + .sf-row {
+  border-top: 1px solid var(--slate-100);
+}
+.sf-row-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--primary-50);
+  color: var(--primary-700);
+}
+.sf-row-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.sf-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.sf-row-text p {
+  margin-top: 2px;
+  color: var(--slate-500);
+}
+.sf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sf-form-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--slate-50);
+  border-top: 1px solid var(--slate-100);
+}
+.sf-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.sf-inline-form > form:first-child {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Fields */
+.sf-field {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 6px;
+  min-width: 0;
+}
+.sf-field > span {
+  color: var(--slate-600);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+.sf-field input,
+.sf-field select {
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--slate-300);
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--slate-900);
+  font: inherit;
+}
+.sf-field select {
+  padding-right: 36px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-repeat: no-repeat;
+}
+.sf-field input:focus-visible,
+.sf-field select:focus-visible {
+  border-color: var(--primary-500);
+  outline: 2px solid var(--primary-200);
+}
+.sf-filter {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+}
+.sf-hint {
+  color: var(--slate-500);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Buttons */
+.sf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-200);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--slate-700);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.sf-btn:hover {
+  background: var(--slate-50);
+}
+.sf-btn:focus-visible {
+  outline: 2px solid var(--primary-500);
+  outline-offset: 2px;
+}
+.sf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sf-btn[aria-busy="true"] {
+  opacity: 0.85;
+}
+.sf-btn-primary {
+  border-color: var(--primary-700);
+  background: var(--primary-700);
+  color: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+.sf-btn-primary:hover {
+  background: var(--primary-800);
+}
+.sf-btn-danger {
+  border-color: transparent;
+  background: transparent;
+  color: #b91c1c;
+}
+.sf-btn-danger:hover {
+  background: #fef2f2;
+}
+.sf-filter .sf-btn,
+.sf-inline-form .sf-btn {
+  height: 40px;
+}
+.sf-spin {
+  animation: sf-spin 0.8s linear infinite;
+}
+@keyframes sf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Pills */
+.sf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--slate-200);
+  border-radius: 999px;
+  background: var(--slate-100);
+  color: var(--slate-600);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.sf-pill-success {
+  border-color: #a7f3d0;
+  background: #d1fae5;
+  color: #065f46;
+}
+.sf-pill-warning {
+  border-color: #fde68a;
+  background: #fef3c7;
+  color: #92400e;
+}
+.sf-pill-critical {
+  border-color: #fecaca;
+  background: #fee2e2;
+  color: #991b1b;
+}
+.sf-pill-info {
+  border-color: #bfdbfe;
+  background: #dbeafe;
+  color: #1e40af;
+}
+.sf-pill-current {
+  border-color: var(--primary-200);
+  background: var(--primary-50);
+  color: var(--primary-700);
+}
+
+/* Messages */
+.sf-alert {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sf-alert svg {
+  flex: none;
+  margin-top: 2px;
+}
+.sf-alert-success {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.sf-alert-warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+.sf-alert-critical {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.sf-card > .sf-alert {
+  margin: 16px 20px 0;
+}
+
+/* Orders */
+.sf-table-wrap {
+  overflow-x: auto;
+}
+.sf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.sf-table th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--slate-100);
+  background: var(--slate-50);
+  color: var(--slate-500);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.sf-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--slate-100);
+  vertical-align: middle;
+}
+.sf-table th:first-child,
+.sf-table td:first-child {
+  padding-left: 20px;
+}
+.sf-table th:last-child,
+.sf-table td:last-child {
+  padding-right: 20px;
+  text-align: right;
+}
+.sf-table tbody tr:hover {
+  background: var(--slate-50);
+}
+.sf-table .sf-strong {
+  font-weight: 700;
+}
+.sf-table .sf-nowrap {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sf-table .sf-muted {
+  color: var(--slate-600);
+}
+.sf-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  color: var(--slate-500);
+  font-size: 13px;
+}
+.sf-empty {
+  margin: 20px;
+  padding: 32px;
+  border: 1px dashed var(--slate-200);
+  border-radius: 12px;
+  background: var(--slate-50);
+  text-align: center;
+}
+.sf-empty h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+.sf-empty p {
+  margin-top: 4px;
+  color: var(--slate-500);
+}
+.sf-footer {
+  padding-bottom: 16px;
+  font-size: 13px;
+  text-align: center;
+}
+.sf-footer a {
+  color: var(--primary-700);
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .sf-filter {
+    grid-template-columns: 1fr 1fr;
+  }
+  /* One card per order instead of a table that scrolls sideways. */
+  .sf-table thead {
+    display: none;
+  }
+  .sf-table,
+  .sf-table tbody,
+  .sf-table tr,
+  .sf-table td {
+    display: block;
+  }
+  .sf-table tr {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--slate-100);
+  }
+  .sf-table td,
+  .sf-table td:first-child,
+  .sf-table td:last-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 4px 0;
+    border: 0;
+    text-align: right;
+  }
+  .sf-table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--slate-500);
+    font-weight: 500;
+  }
+}
+@media (max-width: 460px) {
+  .sf-header {
+    padding-inline: 16px;
+  }
+  .sf-filter {
+    grid-template-columns: 1fr;
+  }
+  .sf-header p {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-spin {
+    animation-duration: 3s;
+  }
+}
