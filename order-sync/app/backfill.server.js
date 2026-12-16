@@ -127,6 +127,29 @@ async function graphqlData(response) {
   return body.data;
 }
 
+/**
+ * The reason inside an HTTP 403 from the Admin API (rejected token, missing data
+ * access approval...). The Shopify library throws it as a Response whose JSON body
+ * holds `errors`; left alone it renders as a blank "403" page.
+ */
+export async function shopifyForbiddenReason(response) {
+  const text = await response.text().catch(() => "");
+  console.error(`shopify graphql: HTTP 403: ${text.slice(0, 1000) || "(empty body)"}`);
+
+  let errors = null;
+  try {
+    errors = JSON.parse(text)?.errors;
+  } catch {
+    // Not JSON: the log line above has the raw text.
+  }
+  const list = Array.isArray(errors) ? errors : [errors];
+  const detail = list
+    .map((error) => (typeof error === "string" ? error : error?.message))
+    .filter(Boolean)
+    .join("; ");
+  return `HTTP 403 — ${(detail || "no reason given, check the server log").slice(0, 500)}`;
+}
+
 /** GraphQL order node -> the REST-shaped object mapOrder()/webhooks expect. */
 function toWebhookShapedOrder(node) {
   return {
