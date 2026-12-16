@@ -1,7 +1,8 @@
 import { Form, useActionData, useLoaderData, useNavigation } from "react-router";
-import { authenticate } from "../shopify.server";
+import { apiVersion, authenticate, sessionStorage } from "../shopify.server";
+import { explainForbidden } from "../shopify-forbidden.server";
 import { checkStore, listStores, verifyToken, PlatformError } from "../platform.server";
-import { previewOrderRange, shopifyForbiddenReason, syncOrderRange } from "../backfill.server";
+import { previewOrderRange, syncOrderRange } from "../backfill.server";
 import { ORDER_VIEWS } from "../order-views";
 import {
   deleteToken,
@@ -94,8 +95,8 @@ export const action = async ({ request }) => {
     } catch (error) {
       if (error instanceof Response) {
         if (error.status !== 403) throw error;
-        const reason = await shopifyForbiddenReason(error);
-        return { ok: false, intent, message: `Shopify rejected the request: ${reason}` };
+        const message = await explainForbidden({ session, sessionStorage, apiVersion });
+        return { ok: false, intent, message };
       }
       return { ok: false, intent, message: `Shopify rejected the request: ${error.message}` };
     }
