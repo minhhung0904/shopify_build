@@ -161,7 +161,7 @@ export async function sendOrderToPlatform(order, shop) {
 
   const store = await getStore(shop);
 
-  return post(process.env.PLATFORM_ORDERS_PATH || "/orders", token, mapOrder(order, shop, store), {
+  return post(process.env.PLATFORM_ORDERS_PATH || "/api/v2/shopify/orders", token, mapOrder(order, shop, store), {
     // Lets the platform drop duplicates on its side too. Shopify can and does
     // deliver the same webhook more than once.
     idempotencyKey: `${shop}:${order.id}`,

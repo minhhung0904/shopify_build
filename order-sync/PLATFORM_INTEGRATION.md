@@ -97,7 +97,7 @@ Không cấu hình thì app dùng mặc định: `PLATFORM_STORES_PATH` là
 ### Request app sẽ gửi
 
 ```
-POST <PLATFORM_API_URL><PLATFORM_ORDERS_PATH>     (mặc định path = /orders)
+POST <PLATFORM_API_URL><PLATFORM_ORDERS_PATH>     (mặc định path = /api/v2/shopify/orders)
 Content-Type:      application/json
 X-API-Key:         <token của merchant>
 X-Idempotency-Key: <shop-domain>:<order-id>
