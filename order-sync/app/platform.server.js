@@ -123,18 +123,13 @@ export async function verifyToken(token) {
 }
 
 /**
- * Asks the platform whether `storeName` matches a store the merchant configured
- * in Sellfern (Settings → Stores), so we can warn before syncing orders under a
- * name the platform doesn't know.
+ * Asks the platform whether `storeId` is an active Shopify store of the
+ * merchant's organization in Sellfern (Settings → Stores).
  *
- * Returns { exists }. Throws PlatformError on a bad token or transport error.
- * If PLATFORM_CHECK_STORE_PATH is unset the platform can't be asked, so we
- * report unknown (exists: null) rather than a false negative.
+ * Returns { exists, store }. Throws PlatformError on a bad token or transport error.
  */
 export async function checkStore(token, storeId) {
-  const path = process.env.PLATFORM_CHECK_STORE_PATH;
-  if (!path) return { exists: null, checked: false };
-
+  const path = process.env.PLATFORM_CHECK_STORE_PATH || "/api/v2/shopify/check-store";
   const response = await post(path, token, { store_id: storeId });
   const json = await response.json().catch(() => ({}));
   // sendSuccess wraps the payload as { success, data: { exists } }.
@@ -166,7 +161,7 @@ export async function sendOrderToPlatform(order, shop) {
 
   const store = await getStore(shop);
 
-  return post(process.env.PLATFORM_ORDERS_PATH || "/orders", token, mapOrder(order, shop, store), {
+  return post(process.env.PLATFORM_ORDERS_PATH || "/api/v2/shopify/orders", token, mapOrder(order, shop, store), {
     // Lets the platform drop duplicates on its side too. Shopify can and does
     // deliver the same webhook more than once.
     idempotencyKey: `${shop}:${order.id}`,

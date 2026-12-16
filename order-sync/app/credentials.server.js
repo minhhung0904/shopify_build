@@ -49,15 +49,20 @@ export async function getConnection(shop) {
 }
 
 /**
- * The Sellfern store name to file this shop's orders under, or null when the
- * merchant hasn't set one. When null, the platform maps by shop domain instead.
+ * The Sellfern store to file this shop's orders under, or null when the merchant
+ * hasn't set one (the platform then maps by shop domain, creating a store if needed).
+ *
+ * `id` is null for shops that typed a store name before stores were picked by id.
+ * Their orders must keep going out under that name until they pick a store.
  */
 export async function getStore(shop) {
   const collection = await getCollection();
   const record = await collection.findOne({ shop });
-  return record?.storeId && record?.storeName
-    ? { id: String(record.storeId), name: String(record.storeName) }
-    : null;
+  if (!record?.storeName) return null;
+  return {
+    id: record.storeId ? String(record.storeId) : null,
+    name: String(record.storeName),
+  };
 }
 
 export async function saveStore(shop, store) {
